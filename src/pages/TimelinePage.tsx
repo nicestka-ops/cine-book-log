@@ -136,7 +136,7 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ records, onSelectRec
                     <article
                       key={item.id}
                       onClick={() => onSelectRecord(item)}
-                      className="group flex gap-4 p-4 rounded-2xl bg-white dark:bg-zinc-900/85 border border-slate-200/90 dark:border-zinc-800 hover:border-amber-500/50 dark:hover:border-amber-500/40 shadow-sm hover:shadow-lg transition-all cursor-pointer"
+                      className="group flex gap-4 p-4 rounded-2xl bg-white dark:bg-zinc-900/85 border border-slate-200/90 dark:border-zinc-800 hover:border-amber-500/50 dark:hover:border-amber-500/40 shadow-sm hover:shadow-lg active:scale-[0.98] transition-all cursor-pointer"
                     >
                       <div className="w-24 sm:w-28 shrink-0 rounded-xl overflow-hidden shadow-md">
                         <PosterImage

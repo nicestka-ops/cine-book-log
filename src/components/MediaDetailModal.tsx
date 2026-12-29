@@ -115,11 +115,11 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-md overscroll-contain"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-md overscroll-contain animate-modal-backdrop"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-3xl max-h-[90dvh] overflow-y-auto overscroll-contain rounded-3xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-2xl"
+        className="relative w-full max-w-3xl max-h-[90dvh] overflow-y-auto overscroll-contain rounded-3xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-2xl animate-modal-spring"
         style={{ WebkitOverflowScrolling: 'touch' }}
         onClick={(e) => e.stopPropagation()}
       >

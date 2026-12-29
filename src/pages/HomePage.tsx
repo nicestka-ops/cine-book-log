@@ -239,8 +239,9 @@ export const HomePage: React.FC<HomePageProps> = ({
             <div className="relative z-10 p-6 sm:p-10 lg:p-12 flex flex-col md:flex-row items-center gap-7 md:gap-10">
               {/* 正面に大きく配置した実物ポスター／表紙画像 */}
               <div
+                key={`poster-${heroRecord.id}`}
                 onClick={() => onSelectRecord(heroRecord)}
-                className="w-48 sm:w-56 md:w-64 lg:w-72 shrink-0 rounded-2xl overflow-hidden shadow-2xl shadow-black/80 ring-1 ring-white/25 cursor-pointer group"
+                className="w-48 sm:w-56 md:w-64 lg:w-72 shrink-0 rounded-2xl overflow-hidden shadow-2xl shadow-black/80 ring-1 ring-white/25 cursor-pointer group animate-poster-pop active:scale-[0.97] transition-transform"
               >
                 <PosterImage
                   src={heroRecord.posterUrl}
@@ -251,7 +252,10 @@ export const HomePage: React.FC<HomePageProps> = ({
               </div>
 
               {/* 作品メタデータ＆評価＆作品概要 */}
-              <div className="flex-1 text-center md:text-left space-y-4 max-w-2xl">
+              <div
+                key={`meta-${heroRecord.id}`}
+                className="flex-1 text-center md:text-left space-y-4 max-w-2xl animate-hero-swap"
+              >
                 <div className="inline-flex flex-wrap items-center justify-center md:justify-start gap-2.5">
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-amber-500 text-zinc-950">
                     <Sparkles className="w-3.5 h-3.5" />
@@ -419,7 +423,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         <article
                           key={item.id}
                           onClick={() => onSelectRecord(item)}
-                          className="group cursor-pointer flex flex-col"
+                          className="group cursor-pointer flex flex-col active:scale-[0.97] transition-transform"
                         >
                           <div
                             className={`relative rounded-2xl overflow-hidden shadow-md group-hover:shadow-xl transition-all duration-300 group-hover:-translate-y-1 ${rankStyle.ring}`}

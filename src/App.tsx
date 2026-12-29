@@ -329,7 +329,7 @@ export const App: React.FC = () => {
             <p className="text-sm font-semibold">クラウドから作品データを同期しています...</p>
           </div>
         ) : (
-          <>
+          <div key={activeTab} className="animate-tab-enter">
             {activeTab === 'home' && (
               <HomePage
                 records={records}
@@ -359,7 +359,7 @@ export const App: React.FC = () => {
                 onSelectRecord={(rec) => setSelectedRecordId(rec.id)}
               />
             )}
-          </>
+          </div>
         )}
       </main>
 

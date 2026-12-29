@@ -60,6 +60,7 @@ export const AddMediaModal: React.FC<AddMediaModalProps> = ({
   const [rating, setRating] = useState<number>(4.5);
   const [internalScore, setInternalScore] = useState<number>(90);
   const [scoreManuallyTuned, setScoreManuallyTuned] = useState(false);
+  const [isEnrichingSynopsis, setIsEnrichingSynopsis] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
@@ -147,13 +148,18 @@ export const AddMediaModal: React.FC<AddMediaModalProps> = ({
     setReleaseDate(candidate.releaseDate || '');
     setEndDate(candidate.endDate || '');
 
-    const enriched = await enrichSelectedCandidate(candidate);
-    if (enriched.externalId === candidate.externalId) {
-      if (enriched.releaseDate) setReleaseDate(enriched.releaseDate);
-      if (enriched.endDate) setEndDate(enriched.endDate);
-      if (enriched.subtitle) setSubtitle(enriched.subtitle);
-      if (enriched.overview) setOverview(enriched.overview);
-      if (enriched.synopsis) setSynopsis(enriched.synopsis);
+    setIsEnrichingSynopsis(true);
+    try {
+      const enriched = await enrichSelectedCandidate(candidate);
+      if (enriched.externalId === candidate.externalId) {
+        if (enriched.releaseDate) setReleaseDate(enriched.releaseDate);
+        if (enriched.endDate) setEndDate(enriched.endDate);
+        if (enriched.subtitle) setSubtitle(enriched.subtitle);
+        if (enriched.overview) setOverview(enriched.overview);
+        if (enriched.synopsis) setSynopsis(enriched.synopsis);
+      }
+    } finally {
+      setIsEnrichingSynopsis(false);
     }
   };
 
@@ -171,6 +177,25 @@ export const AddMediaModal: React.FC<AddMediaModalProps> = ({
 
     setIsSaving(true);
     try {
+      let finalOverview = overview.trim();
+      let finalSynopsis = synopsis.trim();
+
+      // あらすじ（または概要）が未取得のまま保存された場合も、保存と同時に自動取得する
+      if (!finalSynopsis) {
+        try {
+          const res = await fetch(
+            `/api/search?category=synopsis&q=${encodeURIComponent(finalTitle)}`
+          );
+          if (res.ok) {
+            const data = (await res.json()) as { overview?: string; synopsis?: string };
+            if (!finalOverview && data.overview) finalOverview = data.overview;
+            if (data.synopsis) finalSynopsis = data.synopsis;
+          }
+        } catch {
+          // ignore network fallback error
+        }
+      }
+
       await onAddRecord({
         category,
         title: finalTitle,
@@ -180,8 +205,8 @@ export const AddMediaModal: React.FC<AddMediaModalProps> = ({
         endDate: cfg.hasAirPeriod ? endDate : '',
         rating,
         internalScore: Math.min(100, Math.max(0, Math.round(internalScore))),
-        overview: overview.trim(),
-        synopsis: synopsis.trim(),
+        overview: finalOverview,
+        synopsis: finalSynopsis,
         externalId: selectedCandidateId ?? undefined,
       });
       onClose();
@@ -194,11 +219,11 @@ export const AddMediaModal: React.FC<AddMediaModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-md overscroll-contain"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-md overscroll-contain animate-modal-backdrop"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-4xl max-h-[90dvh] overflow-y-auto overscroll-contain rounded-3xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-2xl"
+        className="relative w-full max-w-4xl max-h-[90dvh] overflow-y-auto overscroll-contain rounded-3xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-2xl animate-modal-spring"
         style={{ WebkitOverflowScrolling: 'touch' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -440,6 +465,12 @@ export const AddMediaModal: React.FC<AddMediaModalProps> = ({
                 <label className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-zinc-400">
                   <Sparkles className="w-3.5 h-3.5 text-amber-500" />
                   <span>あらすじ（1000文字程度）</span>
+                  {isEnrichingSynopsis && (
+                    <span className="inline-flex items-center gap-1 text-[11px] text-amber-500 font-semibold">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      自動取得中...
+                    </span>
+                  )}
                 </label>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400">
                   ネタバレあり

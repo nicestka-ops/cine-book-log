@@ -160,7 +160,7 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({
             <article
               key={item.id}
               onClick={() => onSelectRecord(item)}
-              className="group cursor-pointer flex flex-col"
+              className="group cursor-pointer flex flex-col active:scale-[0.97] transition-transform"
             >
               <div className="relative rounded-2xl overflow-hidden shadow-md group-hover:shadow-2xl group-hover:-translate-y-1.5 transition-all duration-300 bg-zinc-900">
                 <PosterImage
