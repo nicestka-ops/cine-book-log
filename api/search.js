@@ -29,14 +29,56 @@ function stripHtml(text) {
   return text.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
 }
 
+function truncateCleanly(text, targetLen = 1000) {
+  if (!text) return '';
+  const cleaned = text.replace(/\n{3,}/g, '\n\n').trim();
+  if (cleaned.length <= targetLen + 120) return cleaned;
+  const slice = cleaned.slice(0, targetLen + 100);
+  const lastPeriod = slice.lastIndexOf('。');
+  if (lastPeriod >= targetLen - 250) {
+    return slice.slice(0, lastPeriod + 1);
+  }
+  return cleaned.slice(0, targetLen).trim() + '…';
+}
+
 /**
- * 日本語Wikipediaの導入文から日本公開日や地上波放映期間（開始日〜終了日）を高精度に抽出する
+ * 日本語Wikipediaの全文テキストから「概要（導入部）」と「あらすじ（ネタバレあり・約1000文字）」を抽出する
  */
+function parseJaWikiArticle(fullText) {
+  if (!fullText) return { overview: '', synopsis: '' };
+  const text = fullText.trim();
+  const firstHeadingIdx = text.search(/^==\s*[^=]+?\s*==$/m);
+  const overview = (firstHeadingIdx >= 0 ? text.slice(0, firstHeadingIdx) : text).trim();
+
+  // あらすじ・ストーリーセクションを探す
+  const sectionRegex =
+    /^={2,3}\s*(?:あらすじ|ストーリー|物語|概要・あらすじ|プロット)\s*={2,3}$/m;
+  const match = sectionRegex.exec(text);
+
+  let synopsis = '';
+  if (match) {
+    const afterHeading = text.slice(match.index + match[0].length).trim();
+    // 次の同レベル以上の見出し (== ... ==) までを取得
+    const nextMainHeading = afterHeading.search(/^==\s*[^=]+?\s*==$/m);
+    const rawSection =
+      nextMainHeading >= 0 ? afterHeading.slice(0, nextMainHeading) : afterHeading;
+    // サブ見出し行 (=== ... ===) は読みやすいよう残すか整形
+    const cleanedSection = rawSection
+      .replace(/^===\s*(.+?)\s*===$/gm, '【$1】')
+      .trim();
+    synopsis = truncateCleanly(cleanedSection, 1000);
+  }
+
+  return {
+    overview: truncateCleanly(overview, 450),
+    synopsis,
+  };
+}
+
 function extractDatesFromJaOverview(overview, category) {
   if (!overview) return { releaseDate: '', endDate: '' };
 
   if (category === 'drama' || category === 'anime') {
-    // 例: 2023年7月16日から9月17日まで / 2020年12月7日から2023年11月5日まで
     const periodMatch = overview.match(
       /(\d{4})年(\d{1,2})月(\d{1,2})日から(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日まで/
     );
@@ -55,7 +97,6 @@ function extractDatesFromJaOverview(overview, category) {
   }
 
   if (category === 'movie') {
-    // 例: 2016年8月26日に公開された / 2024年3月29日公開
     const movieJpMatch = overview.match(/(\d{4})年(\d{1,2})月(\d{1,2})日(?:に)?公開/);
     if (movieJpMatch) {
       return {
@@ -81,28 +122,28 @@ async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 4500) {
 }
 
 /**
- * 日本語Wikipediaから複数タイトルの導入文（作品全体の概要）を一括取得
+ * 日本語Wikipediaから複数タイトルの「概要」と「あらすじ（ネタバレあり1000文字程度）」を一括取得
  */
-async function fetchJaWikiExtracts(titles) {
+async function fetchJaWikiArticles(titles) {
   const unique = [...new Set(titles.filter(Boolean))].slice(0, 12);
   const map = new Map();
   if (unique.length === 0) return map;
 
   try {
     const url =
-      `${JAWIKI_API_URL}?action=query&prop=extracts&exintro=1&explaintext=1&redirects=1&format=json&titles=` +
+      `${JAWIKI_API_URL}?action=query&prop=extracts&explaintext=1&redirects=1&format=json&titles=` +
       encodeURIComponent(unique.join('|'));
-    const json = await fetchJsonWithTimeout(url, { headers: COMMON_HEADERS }, 3500);
+    const json = await fetchJsonWithTimeout(url, { headers: COMMON_HEADERS }, 4500);
     const redirects = new Map();
     for (const r of json.query?.redirects || []) {
       redirects.set(r.to, r.from);
     }
     for (const page of Object.values(json.query?.pages || {})) {
       if (page.title && page.extract) {
-        const clean = page.extract.trim();
-        map.set(page.title, clean);
+        const parsed = parseJaWikiArticle(page.extract);
+        map.set(page.title, parsed);
         const origFrom = redirects.get(page.title);
-        if (origFrom) map.set(origFrom, clean);
+        if (origFrom) map.set(origFrom, parsed);
       }
     }
   } catch {
@@ -111,9 +152,6 @@ async function fetchJaWikiExtracts(titles) {
   return map;
 }
 
-/**
- * アニメ検索: AniList GraphQL (日本語ネイティブ検索 + 公式高画質キービジュアル + 放映開始/終了日) + 日本語Wikipedia概要
- */
 async function searchAnime(query) {
   const gql = `
     query ($search: String) {
@@ -148,7 +186,7 @@ async function searchAnime(query) {
 
   const mediaList = json.data?.Page?.media || [];
   const nativeTitles = mediaList.map((m) => m.title?.native).filter(Boolean);
-  const wikiMap = await fetchJaWikiExtracts(nativeTitles);
+  const wikiMap = await fetchJaWikiArticles(nativeTitles);
 
   return mediaList.map((m) => {
     const nativeTitle = m.title?.native || m.title?.romaji || m.title?.english || '無題';
@@ -159,8 +197,9 @@ async function searchAnime(query) {
       .join(' / ');
     const releaseDate = formatYmd(m.startDate?.year, m.startDate?.month, m.startDate?.day);
     const endDate = formatYmd(m.endDate?.year, m.endDate?.month, m.endDate?.day);
-    const jaOverview =
-      wikiMap.get(nativeTitle) || stripHtml(m.description) || '';
+    const wiki = wikiMap.get(nativeTitle);
+    const overview = wiki?.overview || stripHtml(m.description) || '';
+    const synopsis = wiki?.synopsis || '';
 
     return {
       externalId: `anilist-anime-${m.id}`,
@@ -171,15 +210,13 @@ async function searchAnime(query) {
       releaseDate,
       endDate,
       year: m.startDate?.year ? String(m.startDate.year) : '',
-      overview: jaOverview,
+      overview,
+      synopsis,
       source: 'tmdb',
     };
   });
 }
 
-/**
- * IMDb Suggestion API から単一 tt ID のポスター・基本情報を取得
- */
 async function fetchImdbById(imdbId) {
   try {
     const url = `https://v3.sg.media-imdb.com/suggestion/t/${encodeURIComponent(imdbId)}.json`;
@@ -199,9 +236,6 @@ async function fetchImdbById(imdbId) {
   }
 }
 
-/**
- * Wikidata 日本語検索から IMDb ID (P345) を持つ映画・ドラマ候補を補完検索する
- */
 async function searchWikidataJapaneseImdbIds(query) {
   try {
     const searchUrl =
@@ -230,9 +264,6 @@ async function searchWikidataJapaneseImdbIds(query) {
   }
 }
 
-/**
- * 映画・ドラマ検索: IMDb Suggestion + Wikidata日本語タイトル/日付 + 日本語Wikipediaあらすじ統合パイプライン
- */
 async function searchMovieOrDrama(category, query) {
   const sugUrl = `https://v3.sg.media-imdb.com/suggestion/x/${encodeURIComponent(query)}.json`;
 
@@ -261,14 +292,13 @@ async function searchMovieOrDrama(category, query) {
   const directItems = (sugJson.d || []).filter(matchesCategory);
   const seenIds = new Set(directItems.map((i) => i.id));
 
-  // Wikidata日本語検索で見つかったIMDb IDのうち、まだ候補にないものを補完取得
   const missingIds = extraImdbIds.filter((id) => !seenIds.has(id)).slice(0, 4);
   if (missingIds.length > 0) {
     const lookedUp = await Promise.all(missingIds.map((id) => fetchImdbById(id)));
     for (const item of lookedUp) {
       if (matchesCategory(item) && !seenIds.has(item.id)) {
         seenIds.add(item.id);
-        directItems.unshift(item); // 日本語タイトル直接一致候補を優先配置
+        directItems.unshift(item);
       }
     }
   }
@@ -276,7 +306,6 @@ async function searchMovieOrDrama(category, query) {
   const rawItems = directItems.slice(0, 10);
   if (rawItems.length === 0) return [];
 
-  // Wikidata SPARQL で日本語タイトル・日本語Wikipedia記事名・公開日/放映期間を一括取得
   const imdbValues = rawItems.map((it) => `"${it.id}"`).join(' ');
   const wdMap = new Map();
 
@@ -316,27 +345,28 @@ async function searchMovieOrDrama(category, query) {
       });
     }
   } catch {
-    // Fallback gracefully if Wikidata SPARQL times out
+    // ignore
   }
 
-  // 日本語Wikipediaから作品全体の概要（あらすじ）を一括取得
   const wikiTitles = [...wdMap.values()].map((v) => v.jawikiTitle).filter(Boolean);
-  const wikiExtractMap = await fetchJaWikiExtracts(wikiTitles);
+  const wikiArticleMap = await fetchJaWikiArticles(wikiTitles);
 
   return rawItems.map((it) => {
     const wd = wdMap.get(it.id) || {};
     const cleanWikiTitle = wd.jawikiTitle ? wd.jawikiTitle.replace(/\s*\(.*?\)$/, '') : '';
     const jaTitle = wd.jaLabel || cleanWikiTitle || it.l || '無題';
-    const overview = (wd.jawikiTitle && wikiExtractMap.get(wd.jawikiTitle)) || '';
-    const extracted = extractDatesFromJaOverview(overview, category);
+    const wiki = (wd.jawikiTitle && wikiArticleMap.get(wd.jawikiTitle)) || {
+      overview: '',
+      synopsis: '',
+    };
+    const extracted = extractDatesFromJaOverview(wiki.overview, category);
 
     const releaseDate =
       category === 'drama'
         ? extracted.releaseDate || wd.startDate || wd.pubDate || (it.y ? `${it.y}-01-01` : '')
         : extracted.releaseDate || wd.pubDate || wd.startDate || (it.y ? `${it.y}-01-01` : '');
 
-    const endDate =
-      category === 'drama' ? extracted.endDate || wd.endDate || '' : '';
+    const endDate = category === 'drama' ? extracted.endDate || wd.endDate || '' : '';
 
     const posterUrl = resizeImdbPoster(it.i?.imageUrl || '');
     const subtitleParts = [];
@@ -352,10 +382,39 @@ async function searchMovieOrDrama(category, query) {
       releaseDate,
       endDate,
       year: it.y ? String(it.y) : releaseDate.slice(0, 4),
-      overview,
+      overview: wiki.overview,
+      synopsis: wiki.synopsis,
       source: 'tmdb',
     };
   });
+}
+
+/**
+ * 単一タイトルの日本語Wikipediaから「概要」「あらすじ（ネタバレあり約1000文字）」を取得する補助エンドポイント
+ */
+export async function lookupJaSynopsisByTitle(title) {
+  const clean = (title || '').trim();
+  if (!clean) return { overview: '', synopsis: '' };
+  const map = await fetchJaWikiArticles([clean]);
+  const direct = map.get(clean);
+  if (direct && (direct.synopsis || direct.overview)) {
+    return direct;
+  }
+
+  // 直接一致がない場合はWikipedia検索APIで最も近い記事を探す
+  try {
+    const searchUrl =
+      `${JAWIKI_API_URL}?action=query&list=search&srsearch=${encodeURIComponent(clean)}&srlimit=2&format=json`;
+    const searchJson = await fetchJsonWithTimeout(searchUrl, { headers: COMMON_HEADERS }, 3500);
+    const firstTitle = searchJson.query?.search?.[0]?.title;
+    if (firstTitle) {
+      const m2 = await fetchJaWikiArticles([firstTitle]);
+      return m2.get(firstTitle) || { overview: '', synopsis: '' };
+    }
+  } catch {
+    // ignore
+  }
+  return { overview: '', synopsis: '' };
 }
 
 export async function handleMediaSearchRequest(category, query) {
@@ -364,11 +423,16 @@ export async function handleMediaSearchRequest(category, query) {
     return { candidates: [], providerLabel: 'メディア検索API' };
   }
 
+  if (category === 'synopsis') {
+    const res = await lookupJaSynopsisByTitle(trimmed);
+    return { ...res, candidates: [], providerLabel: 'Wikipedia JP' };
+  }
+
   if (category === 'anime') {
     const candidates = await searchAnime(trimmed);
     return {
       candidates,
-      providerLabel: 'AniList + Wikipedia JP (実物画像・放映期間・概要)',
+      providerLabel: 'AniList + Wikipedia JP (実物画像・放映期間・概要・あらすじ)',
     };
   }
 
@@ -376,16 +440,13 @@ export async function handleMediaSearchRequest(category, query) {
     const candidates = await searchMovieOrDrama(category, trimmed);
     return {
       candidates,
-      providerLabel: 'IMDb + Wikidata/Wikipedia JP (実物ポスター・概要)',
+      providerLabel: 'IMDb + Wikidata/Wikipedia JP (実物ポスター・概要・あらすじ)',
     };
   }
 
   return { candidates: [], providerLabel: 'メディア検索API' };
 }
 
-/**
- * Vercel Serverless Function Entrypoint: GET /api/search?category=movie|drama|anime&q=...
- */
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Cache-Control', 's-maxage=3600, stale-while-revalidate=86400');

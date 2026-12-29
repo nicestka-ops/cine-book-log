@@ -9,7 +9,7 @@ export interface MediaRecord {
   category: MediaCategory;
   title: string;
   subtitle?: string; // 監督・著者・制作スタジオ・出版社など
-  posterUrl: string; // TMDB / Google Books から取得した実物ポスター・表紙画像URL
+  posterUrl: string; // 外部APIから取得した実物ポスター・表紙画像URL
   /**
    * 映画: 公開日 (YYYY-MM-DD)
    * ドラマ・アニメ: 地上波放映開始日 (YYYY-MM-DD)
@@ -17,7 +17,7 @@ export interface MediaRecord {
    */
   releaseDate: string;
   /**
-   * ドラマ・アニメのみ: 地上波放映終了日 (YYYY-MM-DD, 放送中や単発の場合は空文字可)
+   * ドラマ・アニメのみ: 地上波放映終了日 (YYYY-MM-DD)
    */
   endDate?: string;
   /**
@@ -29,13 +29,13 @@ export interface MediaRecord {
    */
   internalScore: number;
   /**
-   * 視聴日／読了日 (YYYY-MM-DD)
-   */
-  watchedDate: string;
-  /**
-   * 外部APIから自動取得した作品全体の概要（あらすじ）
+   * 作品全体の概要
    */
   overview: string;
+  /**
+   * あらすじ（ネタバレあり・1000文字程度）
+   */
+  synopsis: string;
   externalId?: string;
   createdAt: string;
   updatedAt: string;
@@ -53,6 +53,7 @@ export interface MediaSearchCandidate {
   endDate?: string;
   year: string;
   overview: string;
+  synopsis: string;
   source: 'tmdb' | 'google_books';
 }
 
@@ -62,7 +63,6 @@ export interface CategoryConfig {
   shortLabel: string;
   dateLabel: string;
   endDateLabel?: string;
-  watchedLabel: string;
   hasAirPeriod: boolean;
   accentText: string;
   accentBg: string;
@@ -75,7 +75,6 @@ export const CATEGORY_CONFIGS: Record<MediaCategory, CategoryConfig> = {
     label: '映画',
     shortLabel: '映画',
     dateLabel: '公開日',
-    watchedLabel: '視聴日',
     hasAirPeriod: false,
     accentText: 'text-amber-600 dark:text-amber-400',
     accentBg: 'bg-amber-500/15 dark:bg-amber-400/15',
@@ -87,7 +86,6 @@ export const CATEGORY_CONFIGS: Record<MediaCategory, CategoryConfig> = {
     shortLabel: 'ドラマ',
     dateLabel: '放映開始日',
     endDateLabel: '放映終了日',
-    watchedLabel: '視聴日',
     hasAirPeriod: true,
     accentText: 'text-rose-600 dark:text-rose-400',
     accentBg: 'bg-rose-500/15 dark:bg-rose-400/15',
@@ -99,7 +97,6 @@ export const CATEGORY_CONFIGS: Record<MediaCategory, CategoryConfig> = {
     shortLabel: 'アニメ',
     dateLabel: '放映開始日',
     endDateLabel: '放映終了日',
-    watchedLabel: '視聴日',
     hasAirPeriod: true,
     accentText: 'text-indigo-600 dark:text-indigo-400',
     accentBg: 'bg-indigo-500/15 dark:bg-indigo-400/15',
@@ -110,7 +107,6 @@ export const CATEGORY_CONFIGS: Record<MediaCategory, CategoryConfig> = {
     label: '小説・書籍等',
     shortLabel: '小説等',
     dateLabel: '出版日（発売日）',
-    watchedLabel: '読了日',
     hasAirPeriod: false,
     accentText: 'text-emerald-600 dark:text-emerald-400',
     accentBg: 'bg-emerald-500/15 dark:bg-emerald-400/15',
@@ -120,9 +116,6 @@ export const CATEGORY_CONFIGS: Record<MediaCategory, CategoryConfig> = {
 
 export const CATEGORY_ORDER: MediaCategory[] = ['movie', 'drama', 'anime', 'novel'];
 
-/**
- * ☆評価 (0.5〜5.0) に連動するデフォルト内部スコア (0〜100)
- */
 export function ratingToDefaultScore(rating: number): number {
   const clamped = Math.min(5, Math.max(0.5, rating));
   return Math.round(clamped * 20);
@@ -132,8 +125,7 @@ export function ratingToDefaultScore(rating: number): number {
  * ランキング集計用の比較関数
  * 1. 星評価 (rating) 降順
  * 2. 内部スコア (internalScore) 降順
- * 3. 視聴・読了日 (watchedDate) 新しい順
- * 4. 登録日時 (createdAt) 新しい順
+ * 3. 登録日時 (createdAt) 新しい順
  */
 export function compareMediaForRanking(a: MediaRecord, b: MediaRecord): number {
   if (b.rating !== a.rating) {
@@ -142,16 +134,9 @@ export function compareMediaForRanking(a: MediaRecord, b: MediaRecord): number {
   if (b.internalScore !== a.internalScore) {
     return b.internalScore - a.internalScore;
   }
-  const watchedCmp = (b.watchedDate || '').localeCompare(a.watchedDate || '');
-  if (watchedCmp !== 0) {
-    return watchedCmp;
-  }
   return (b.createdAt || '').localeCompare(a.createdAt || '');
 }
 
-/**
- * カテゴリーに応じた公開日／放映期間／出版日のフォーマット表示
- */
 export function formatMediaReleasePeriod(
   item: Pick<MediaRecord, 'category' | 'releaseDate' | 'endDate'>
 ): string {

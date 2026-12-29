@@ -6,17 +6,30 @@
     font-family: 'Inter', 'Noto Sans JP', system-ui, -apple-system, sans-serif;
   }
 
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
     margin: 0;
-    min-height: 100vh;
-    overflow-x: hidden;
+    min-height: 100dvh;
+    -webkit-overflow-scrolling: touch;
   }
+}
+
+/* Hide scrollbars cleanly where horizontal pills scroll */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 /* Custom sleek scrollbar */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {

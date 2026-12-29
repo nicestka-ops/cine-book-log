@@ -2,6 +2,7 @@ import {
   addDoc,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   DocumentData,
   onSnapshot,
@@ -42,8 +43,8 @@ function toMediaRecord(id: string, raw: Record<string, unknown>): MediaRecord {
       typeof raw.internalScore === 'number'
         ? raw.internalScore
         : Number(raw.internalScore ?? 80),
-    watchedDate: String(raw.watchedDate ?? ''),
     overview: String(raw.overview ?? ''),
+    synopsis: String(raw.synopsis ?? ''),
     externalId: raw.externalId ? String(raw.externalId) : undefined,
     createdAt: String(raw.createdAt ?? ''),
     updatedAt: String(raw.updatedAt ?? ''),
@@ -93,6 +94,7 @@ export async function createUserRecord(uid: string, input: NewMediaInput): Promi
   const payload = sanitizeForFirestore({
     ...input,
     overview: input.overview ?? '',
+    synopsis: input.synopsis ?? '',
     createdAt: now,
     updatedAt: now,
   });
@@ -152,6 +154,7 @@ export async function importUserRecordsBatch(
     const payload = sanitizeForFirestore({
       ...input,
       overview: input.overview ?? '',
+      synopsis: input.synopsis ?? '',
       createdAt: ts,
       updatedAt: ts,
     });
@@ -160,6 +163,35 @@ export async function importUserRecordsBatch(
 
   await batch.commit();
   return inputs.length;
+}
+
+/**
+ * 既存のFirestoreレコードに「あらすじ（ネタバレあり）」を一括反映し、不要になった視聴日フィールドを削除する
+ */
+export async function syncExistingRecordsBatch(
+  uid: string,
+  updates: Array<{ id: string; patch: Partial<NewMediaInput> }>
+): Promise<number> {
+  if (!db) {
+    throw new Error('Firestore が初期化されていません。');
+  }
+  if (updates.length === 0) return 0;
+
+  const batch = writeBatch(db);
+  const now = new Date().toISOString();
+
+  for (const { id, patch } of updates) {
+    const docRef = doc(db, 'users', uid, 'records', id);
+    const payload = {
+      ...sanitizeForFirestore(patch as Record<string, unknown>),
+      watchedDate: deleteField(),
+      updatedAt: now,
+    };
+    batch.update(docRef, payload as UpdateData<DocumentData>);
+  }
+
+  await batch.commit();
+  return updates.length;
 }
 
 /**

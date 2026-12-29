@@ -31,14 +31,6 @@ interface AddMediaPageProps {
   onAddRecord: (input: NewMediaInput) => Promise<void> | void;
 }
 
-function getTodayDateString(): string {
-  const d = new Date();
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
-}
-
 export const AddMediaPage: React.FC<AddMediaPageProps> = ({ onAddRecord }) => {
   // Step 1: カテゴリー選択
   const [category, setCategory] = useState<MediaCategory>('movie');
@@ -51,20 +43,20 @@ export const AddMediaPage: React.FC<AddMediaPageProps> = ({ onAddRecord }) => {
   const [isSearching, setIsSearching] = useState(false);
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
 
-  // Step 3: 自動取得される作品情報（実物ポスターURL・概要・日付）
+  // Step 3: 自動取得される作品情報（実物ポスターURL・概要・あらすじ・日付）
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [posterUrl, setPosterUrl] = useState('');
   const [overview, setOverview] = useState('');
+  const [synopsis, setSynopsis] = useState('');
   const [releaseDate, setReleaseDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [showCustomImageEdit, setShowCustomImageEdit] = useState(false);
 
-  // Step 4 & 5: 評価（0.5刻み星＋0〜100内部スコア）・視聴／読了日
+  // Step 4: 評価（0.5刻み星＋0〜100内部スコア）
   const [rating, setRating] = useState<number>(4.5);
   const [internalScore, setInternalScore] = useState<number>(90);
   const [scoreManuallyTuned, setScoreManuallyTuned] = useState(false);
-  const [watchedDate, setWatchedDate] = useState<string>(getTodayDateString());
   const [isSaving, setIsSaving] = useState(false);
 
   const cfg = CATEGORY_CONFIGS[category];
@@ -110,13 +102,14 @@ export const AddMediaPage: React.FC<AddMediaPageProps> = ({ onAddRecord }) => {
     }
   };
 
-  // 候補選択時：実物ポスター・概要（あらすじ）・公開日／放映期間／出版日を自動反映
+  // 候補選択時：実物ポスター・概要・あらすじ・公開日／放映期間／出版日を自動反映
   const handleSelectCandidate = async (candidate: MediaSearchCandidate) => {
     setSelectedCandidateId(candidate.externalId);
     setTitle(candidate.title);
     setSubtitle(candidate.subtitle ?? '');
     setPosterUrl(candidate.posterUrl);
     setOverview(candidate.overview ?? '');
+    setSynopsis(candidate.synopsis ?? '');
     setReleaseDate(candidate.releaseDate || '');
     setEndDate(candidate.endDate || '');
 
@@ -126,6 +119,7 @@ export const AddMediaPage: React.FC<AddMediaPageProps> = ({ onAddRecord }) => {
       if (enriched.endDate) setEndDate(enriched.endDate);
       if (enriched.subtitle) setSubtitle(enriched.subtitle);
       if (enriched.overview) setOverview(enriched.overview);
+      if (enriched.synopsis) setSynopsis(enriched.synopsis);
     }
   };
 
@@ -152,8 +146,8 @@ export const AddMediaPage: React.FC<AddMediaPageProps> = ({ onAddRecord }) => {
         endDate: cfg.hasAirPeriod ? endDate : '',
         rating,
         internalScore: Math.min(100, Math.max(0, Math.round(internalScore))),
-        watchedDate,
         overview: overview.trim(),
+        synopsis: synopsis.trim(),
         externalId: selectedCandidateId ?? undefined,
       });
     } finally {
@@ -421,25 +415,43 @@ export const AddMediaPage: React.FC<AddMediaPageProps> = ({ onAddRecord }) => {
               </div>
             </div>
 
-            {/* 自動取得された「作品全体の概要（あらすじ）」表示・確認欄 */}
+            {/* 自動取得された「作品全体の概要」表示・確認欄 */}
             <div className="p-5 rounded-2xl bg-slate-50 dark:bg-zinc-800/50 border border-slate-200 dark:border-zinc-800 space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-zinc-300">
-                  <FileText className="w-4 h-4 text-indigo-500" />
-                  <span>作品全体の概要（あらすじ）— APIから自動取得</span>
-                </label>
-              </div>
+              <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-zinc-300">
+                <FileText className="w-4 h-4 text-indigo-500" />
+                <span>作品全体の概要 — APIから自動取得</span>
+              </label>
               <textarea
-                rows={4}
+                rows={3}
                 value={overview}
                 onChange={(e) => setOverview(e.target.value)}
-                placeholder="上の検索候補から作品を選択すると、ここに作品全体の概要（あらすじ）が自動反映されます。"
+                placeholder="上の検索候補から作品を選択すると、ここに作品全体の概要が自動反映されます。"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm leading-relaxed text-slate-700 dark:text-zinc-200 focus:outline-none focus:ring-2 focus:ring-amber-500"
+              />
+            </div>
+
+            {/* 自動取得された「あらすじ（ネタバレあり・1000文字程度）」表示・確認欄 */}
+            <div className="p-5 rounded-2xl bg-amber-500/5 dark:bg-zinc-800/50 border border-amber-500/20 dark:border-zinc-800 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-zinc-300">
+                  <Sparkles className="w-4 h-4 text-amber-500" />
+                  <span>あらすじ（1000文字程度）— 自動入力</span>
+                </label>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/25">
+                  ネタバレあり
+                </span>
+              </div>
+              <textarea
+                rows={6}
+                value={synopsis}
+                onChange={(e) => setSynopsis(e.target.value)}
+                placeholder="上の検索候補から作品を選択すると、ネタバレありのあらすじ（1000文字程度）が自動入力されます。"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm leading-relaxed text-slate-700 dark:text-zinc-200 focus:outline-none focus:ring-2 focus:ring-amber-500"
               />
             </div>
 
             {/* カテゴリー別の日付自動反映フィールド */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-600 dark:text-zinc-400 mb-1.5">
                   {cfg.hasAirPeriod ? '地上波放映開始日' : cfg.dateLabel}
@@ -465,18 +477,6 @@ export const AddMediaPage: React.FC<AddMediaPageProps> = ({ onAddRecord }) => {
                   />
                 </div>
               )}
-
-              <div>
-                <label className="block text-xs font-bold text-slate-600 dark:text-zinc-400 mb-1.5">
-                  {cfg.watchedLabel}（任意）
-                </label>
-                <input
-                  type="date"
-                  value={watchedDate}
-                  onChange={(e) => setWatchedDate(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800/80 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
-                />
-              </div>
             </div>
 
             {/* 評価の記録（0.5刻み星評価 ＋ 同率回避0〜100点内部スコア） */}

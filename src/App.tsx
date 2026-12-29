@@ -21,6 +21,7 @@ import {
   loadThemePreference,
   saveThemePreference,
   subscribeUserRecords,
+  syncExistingRecordsBatch,
   updateUserRecord,
 } from './services/storage';
 import { NOTION_MIGRATION_RECORDS } from './data/notionMigration';
@@ -103,7 +104,7 @@ export const App: React.FC = () => {
 
   const handleSelectTab = (tab: PageTab) => {
     setActiveTab(tab);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo(0, 0);
   };
 
   const handleAddRecord = async (input: NewMediaInput) => {
@@ -175,6 +176,9 @@ export const App: React.FC = () => {
     (n) => !records.some((r) => r.category === n.category && r.title === n.title)
   );
 
+  // 既に登録済みの作品で「あらすじ(synopsis)」が未設定のものを抽出
+  const pendingSyncRecords = records.filter((r) => !r.synopsis || r.synopsis.trim() === '');
+
   const handleImportNotion = async () => {
     if (pendingNotionRecords.length === 0) return;
     if (firebaseUser) {
@@ -195,6 +199,67 @@ export const App: React.FC = () => {
       });
       setRecords((prev) => [...added, ...prev]);
       showToast(`Notionから${added.length}件の作品を取り込みました（プレビュー）`);
+    }
+  };
+
+  const handleSyncExisting = async () => {
+    if (pendingSyncRecords.length === 0) return;
+
+    const updates: Array<{ id: string; patch: Partial<NewMediaInput> }> = [];
+    for (const rec of pendingSyncRecords) {
+      const matched = NOTION_MIGRATION_RECORDS.find(
+        (n) => n.category === rec.category && n.title === rec.title
+      );
+      if (matched) {
+        updates.push({
+          id: rec.id,
+          patch: {
+            posterUrl: matched.posterUrl || rec.posterUrl,
+            overview: matched.overview || rec.overview,
+            synopsis: matched.synopsis || rec.synopsis || '',
+            releaseDate: matched.releaseDate || rec.releaseDate,
+            endDate: matched.endDate || rec.endDate,
+          },
+        });
+      } else {
+        // Notion以外の追加済み作品もWikipedia APIからあらすじを補完
+        try {
+          const res = await fetch(
+            `/api/search?category=synopsis&q=${encodeURIComponent(rec.title)}`
+          );
+          if (res.ok) {
+            const data = (await res.json()) as { overview?: string; synopsis?: string };
+            updates.push({
+              id: rec.id,
+              patch: {
+                overview: rec.overview || data.overview || '',
+                synopsis: data.synopsis || '',
+              },
+            });
+          } else {
+            updates.push({ id: rec.id, patch: { synopsis: '' } });
+          }
+        } catch {
+          updates.push({ id: rec.id, patch: { synopsis: '' } });
+        }
+      }
+    }
+
+    if (firebaseUser) {
+      const count = await syncExistingRecordsBatch(firebaseUser.uid, updates);
+      showToast(`既存データ${count}件を最新情報（あらすじ追加・視聴日削除）へ更新しました！`);
+      return;
+    }
+
+    if (previewMode) {
+      const map = new Map(updates.map((u) => [u.id, u.patch]));
+      setRecords((prev) =>
+        prev.map((item) => {
+          const patch = map.get(item.id);
+          return patch ? { ...item, ...patch } : item;
+        })
+      );
+      showToast(`既存データ${updates.length}件を更新しました（プレビュー）`);
     }
   };
 
@@ -239,7 +304,7 @@ export const App: React.FC = () => {
   const selectedRecord = records.find((r) => r.id === selectedRecordId) ?? null;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-zinc-950 dark:text-zinc-100 transition-colors duration-300">
+    <div className="min-h-screen overflow-x-clip bg-slate-50 text-slate-900 dark:bg-zinc-950 dark:text-zinc-100 transition-colors duration-300">
       <Navbar
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
@@ -265,6 +330,8 @@ export const App: React.FC = () => {
                 onNavigate={handleSelectTab}
                 pendingNotionCount={pendingNotionRecords.length}
                 onImportNotion={handleImportNotion}
+                pendingSyncCount={pendingSyncRecords.length}
+                onSyncExisting={handleSyncExisting}
               />
             )}
 

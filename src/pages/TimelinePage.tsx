@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowDownUp, Calendar, Clock } from '../components/Icons';
+import { ArrowDownUp, Calendar } from '../components/Icons';
 import { CategoryBadge } from '../components/CategoryBadge';
 import { PosterImage } from '../components/PosterImage';
 import { StarRating } from '../components/StarRating';
@@ -77,7 +77,7 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ records, onSelectRec
       </div>
 
       {/* カテゴリー絞り込みピルバー */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
         <button
           type="button"
           onClick={() => setSelectedCategory('all')}
@@ -132,7 +132,6 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ records, onSelectRec
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {group.items.map((item) => {
-                  const cfg = CATEGORY_CONFIGS[item.category];
                   return (
                     <article
                       key={item.id}
@@ -182,12 +181,6 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ records, onSelectRec
                               ({item.internalScore}pt)
                             </span>
                           </div>
-                          {item.watchedDate && (
-                            <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 dark:text-zinc-500">
-                              <Clock className="w-3 h-3" />
-                              {cfg.watchedLabel}: {item.watchedDate.replace(/-/g, '/')}
-                            </span>
-                          )}
                         </div>
                       </div>
                     </article>

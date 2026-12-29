@@ -186,6 +186,7 @@ async function searchViaTmdb(
       endDate: '',
       year,
       overview: (item.overview ?? '').trim(),
+      synopsis: '',
       source: 'tmdb',
     };
   });
@@ -247,6 +248,7 @@ async function searchViaAppleBooksJp(query: string): Promise<MediaSearchCandidat
       endDate: '',
       year,
       overview: stripHtmlTags(item.description),
+      synopsis: '',
       source: 'google_books',
     };
   });
@@ -301,6 +303,7 @@ async function searchViaGoogleBooks(
         endDate: '',
         year,
         overview: stripHtmlTags(info.description),
+        synopsis: '',
         source: 'google_books',
       };
     }),
@@ -381,6 +384,8 @@ export async function searchMediaCandidates(
 export async function enrichSelectedCandidate(
   candidate: MediaSearchCandidate
 ): Promise<MediaSearchCandidate> {
+  let enriched = { ...candidate };
+
   if (candidate.source === 'tmdb' && isTmdbConfigured()) {
     try {
       if (candidate.externalId.startsWith('tmdb-tv-')) {
@@ -393,16 +398,14 @@ export async function enrichSelectedCandidate(
           detail.production_companies?.[0]?.name ||
           candidate.subtitle;
 
-        return {
-          ...candidate,
-          releaseDate: normalizeDateString(detail.first_air_date) || candidate.releaseDate,
-          endDate: normalizeDateString(detail.last_air_date) || candidate.endDate || '',
+        enriched = {
+          ...enriched,
+          releaseDate: normalizeDateString(detail.first_air_date) || enriched.releaseDate,
+          endDate: normalizeDateString(detail.last_air_date) || enriched.endDate || '',
           subtitle: studio,
-          overview: detail.overview?.trim() || candidate.overview,
+          overview: detail.overview?.trim() || enriched.overview,
         };
-      }
-
-      if (candidate.externalId.startsWith('tmdb-movie-')) {
+      } else if (candidate.externalId.startsWith('tmdb-movie-')) {
         const movieId = candidate.externalId.replace('tmdb-movie-', '');
         const detail = await fetchTmdbJson<TmdbMovieDetail>(`/movie/${movieId}`, {
           language: 'ja-JP',
@@ -410,13 +413,13 @@ export async function enrichSelectedCandidate(
         });
         const director = detail.credits?.crew?.find((c) => c.job === 'Director')?.name;
         const company = detail.production_companies?.[0]?.name;
-        const subtitle = director ? `${director} 監督` : company || candidate.subtitle;
+        const subtitle = director ? `${director} 監督` : company || enriched.subtitle;
 
-        return {
-          ...candidate,
-          releaseDate: normalizeDateString(detail.release_date) || candidate.releaseDate,
+        enriched = {
+          ...enriched,
+          releaseDate: normalizeDateString(detail.release_date) || enriched.releaseDate,
           subtitle,
-          overview: detail.overview?.trim() || candidate.overview,
+          overview: detail.overview?.trim() || enriched.overview,
         };
       }
     } catch (err) {
@@ -424,5 +427,25 @@ export async function enrichSelectedCandidate(
     }
   }
 
-  return candidate;
+  // あらすじ（ネタバレあり約1000文字）がまだ空の場合は、日本語Wikipedia等から自動取得
+  if (!enriched.synopsis && enriched.title) {
+    try {
+      const res = await fetch(
+        `/api/search?category=synopsis&q=${encodeURIComponent(enriched.title)}`
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { overview?: string; synopsis?: string };
+        if (data.synopsis) {
+          enriched.synopsis = data.synopsis;
+        }
+        if (!enriched.overview && data.overview) {
+          enriched.overview = data.overview;
+        }
+      }
+    } catch {
+      // ignore optional synopsis lookup failure
+    }
+  }
+
+  return enriched;
 }

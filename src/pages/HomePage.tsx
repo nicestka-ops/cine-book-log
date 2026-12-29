@@ -3,7 +3,6 @@ import {
   Award,
   Calendar,
   ChevronRight,
-  Clock,
   Cloud,
   Crown,
   Loader2,
@@ -30,6 +29,8 @@ interface HomePageProps {
   onNavigate: (tab: PageTab) => void;
   pendingNotionCount?: number;
   onImportNotion?: () => Promise<void> | void;
+  pendingSyncCount?: number;
+  onSyncExisting?: () => Promise<void> | void;
 }
 
 const RANK_STYLES: Record<
@@ -62,8 +63,11 @@ export const HomePage: React.FC<HomePageProps> = ({
   onNavigate,
   pendingNotionCount = 0,
   onImportNotion,
+  pendingSyncCount = 0,
+  onSyncExisting,
 }) => {
   const [importingNotion, setImportingNotion] = useState(false);
+  const [syncingExisting, setSyncingExisting] = useState(false);
 
   const handleImportClick = async () => {
     if (!onImportNotion || importingNotion) return;
@@ -74,11 +78,19 @@ export const HomePage: React.FC<HomePageProps> = ({
       setImportingNotion(false);
     }
   };
-  // 最近視聴・登録した作品順（視聴日が新しい順 → 登録日時が新しい順）
+
+  const handleSyncClick = async () => {
+    if (!onSyncExisting || syncingExisting) return;
+    setSyncingExisting(true);
+    try {
+      await onSyncExisting();
+    } finally {
+      setSyncingExisting(false);
+    }
+  };
+  // 最近登録した作品順
   const recentRecords = useMemo(() => {
     return [...records].sort((a, b) => {
-      const watchedCmp = (b.watchedDate || '').localeCompare(a.watchedDate || '');
-      if (watchedCmp !== 0) return watchedCmp;
       return (b.createdAt || '').localeCompare(a.createdAt || '');
     });
   }, [records]);
@@ -179,6 +191,33 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
       )}
 
+      {pendingSyncCount > 0 && onSyncExisting && (
+        <div className="p-4 sm:p-5 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="text-sm font-black text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4" />
+              <span>既存の記録 {pendingSyncCount} 件に「あらすじ（ネタバレあり）」を追加できます</span>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-zinc-300">
+              登録済みの作品を最新フォーマット（約1000文字のあらすじ追加・視聴日削除）へ一括更新します。
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleSyncClick}
+            disabled={syncingExisting}
+            className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold text-xs sm:text-sm shadow-md transition cursor-pointer"
+          >
+            {syncingExisting ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Sparkles className="w-4 h-4" />
+            )}
+            <span>{syncingExisting ? '更新中...' : `既存データを最新化（${pendingSyncCount}件）`}</span>
+          </button>
+        </div>
+      )}
+
       {/* ① 最近見た作品（ヒーローセクション） */}
       {heroRecord && heroCfg && (
         <section aria-label="最近見た作品">
@@ -243,7 +282,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   </span>
                 </div>
 
-                {/* 公開日・視聴日 */}
+                {/* 公開日・放映期間 */}
                 <div className="flex flex-wrap items-center justify-center md:justify-start gap-x-6 gap-y-2 text-xs sm:text-sm text-zinc-300">
                   <div className="inline-flex items-center gap-1.5">
                     <Calendar className="w-4 h-4 text-amber-400" />
@@ -252,15 +291,6 @@ export const HomePage: React.FC<HomePageProps> = ({
                     </span>
                     <span className="font-semibold text-white">
                       {formatMediaReleasePeriod(heroRecord)}
-                    </span>
-                  </div>
-                  <div className="inline-flex items-center gap-1.5">
-                    <Clock className="w-4 h-4 text-emerald-400" />
-                    <span className="text-zinc-400">{heroCfg.watchedLabel}:</span>
-                    <span className="font-semibold text-white">
-                      {heroRecord.watchedDate
-                        ? heroRecord.watchedDate.replace(/-/g, '/')
-                        : '未記録'}
                     </span>
                   </div>
                 </div>

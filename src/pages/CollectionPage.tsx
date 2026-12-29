@@ -15,7 +15,7 @@ interface CollectionPageProps {
   onSelectRecord: (record: MediaRecord) => void;
 }
 
-type SortKey = 'created' | 'watched' | 'rating' | 'release';
+type SortKey = 'created' | 'rating' | 'release';
 
 export const CollectionPage: React.FC<CollectionPageProps> = ({
   records,
@@ -43,11 +43,6 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({
           return compareMediaForRanking(a, b);
         case 'release':
           return (b.releaseDate || '').localeCompare(a.releaseDate || '');
-        case 'watched':
-          return (
-            (b.watchedDate || '').localeCompare(a.watchedDate || '') ||
-            (b.createdAt || '').localeCompare(a.createdAt || '')
-          );
         case 'created':
         default:
           return (b.createdAt || '').localeCompare(a.createdAt || '');
@@ -100,10 +95,9 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({
               value={sortKey}
               onChange={(e) => setSortKey(e.target.value as SortKey)}
               aria-label="並び替え"
-              className="w-full sm:w-auto pl-9 pr-8 py-2.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm font-semibold text-slate-800 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer"
+              className="appearance-none w-full sm:w-auto pl-9 pr-8 py-2.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm font-semibold text-slate-800 dark:text-zinc-100 focus:outline-none focus:ring-0 focus:border-slate-400 dark:focus:border-zinc-600 cursor-pointer"
             >
               <option value="created">登録日順（新しい順）</option>
-              <option value="watched">視聴・読了日順</option>
               <option value="rating">評価順（星＋内部スコア）</option>
               <option value="release">公開・出版日順</option>
             </select>
@@ -113,7 +107,7 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({
 
       {/* カテゴリーフィルター */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
           <button
             type="button"
             onClick={() => setSelectedCategory('all')}
@@ -203,9 +197,6 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({
                 <span>
                   {item.releaseDate ? `${item.releaseDate.slice(0, 4)}年` : '日付未設定'}
                 </span>
-                {item.watchedDate && (
-                  <span>記録 {item.watchedDate.slice(5).replace('-', '/')}</span>
-                )}
               </div>
             </article>
           ))}

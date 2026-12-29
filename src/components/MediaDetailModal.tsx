@@ -3,10 +3,10 @@ import {
   Award,
   Calendar,
   Check,
-  Clock,
   Edit3,
   FileText,
   Image as ImageIcon,
+  Sparkles,
   Trash2,
   X,
 } from './Icons';
@@ -49,8 +49,8 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
   const [rating, setRating] = useState(4.0);
   const [internalScore, setInternalScore] = useState(80);
   const [scoreManuallyTuned, setScoreManuallyTuned] = useState(false);
-  const [watchedDate, setWatchedDate] = useState('');
   const [overview, setOverview] = useState('');
+  const [synopsis, setSynopsis] = useState('');
 
   useEffect(() => {
     if (record) {
@@ -65,8 +65,8 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
       setRating(record.rating);
       setInternalScore(record.internalScore);
       setScoreManuallyTuned(true);
-      setWatchedDate(record.watchedDate);
       setOverview(record.overview ?? '');
+      setSynopsis(record.synopsis ?? '');
     }
   }, [record]);
 
@@ -76,11 +76,9 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
     };
     if (record) {
       window.addEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = 'hidden';
     }
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = '';
     };
   }, [record, onClose]);
 
@@ -109,19 +107,20 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
       endDate: CATEGORY_CONFIGS[category].hasAirPeriod ? endDate : '',
       rating,
       internalScore: Math.min(100, Math.max(0, Math.round(internalScore))),
-      watchedDate,
       overview: overview.trim(),
+      synopsis: synopsis.trim(),
     });
     setIsEditing(false);
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-md overscroll-contain"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-3xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-2xl"
+        className="relative w-full max-w-3xl max-h-[90dvh] overflow-y-auto overscroll-contain rounded-3xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-2xl"
+        style={{ WebkitOverflowScrolling: 'touch' }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* 閉じるボタン */}
@@ -185,34 +184,22 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
         <div className="p-6 sm:p-8">
           {!isEditing ? (
             <div className="space-y-6">
-              {/* 日付メタ情報グリッド */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-zinc-800/60 border border-slate-200/70 dark:border-zinc-800">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-zinc-400">
-                    <Calendar className="w-4 h-4 text-amber-500" />
-                    <span>{cfg.hasAirPeriod ? '地上波放映期間' : cfg.dateLabel}</span>
-                  </div>
-                  <div className="mt-1.5 text-base font-bold text-slate-900 dark:text-zinc-100">
-                    {formatMediaReleasePeriod(record)}
-                  </div>
+              {/* 公開日／放映期間／出版日 */}
+              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-zinc-800/60 border border-slate-200/70 dark:border-zinc-800">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-zinc-400">
+                  <Calendar className="w-4 h-4 text-amber-500" />
+                  <span>{cfg.hasAirPeriod ? '地上波放映期間' : cfg.dateLabel}</span>
                 </div>
-
-                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-zinc-800/60 border border-slate-200/70 dark:border-zinc-800">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-zinc-400">
-                    <Clock className="w-4 h-4 text-emerald-500" />
-                    <span>{cfg.watchedLabel}</span>
-                  </div>
-                  <div className="mt-1.5 text-base font-bold text-slate-900 dark:text-zinc-100">
-                    {record.watchedDate ? record.watchedDate.replace(/-/g, '/') : '未記録'}
-                  </div>
+                <div className="mt-1.5 text-base font-bold text-slate-900 dark:text-zinc-100">
+                  {formatMediaReleasePeriod(record)}
                 </div>
               </div>
 
-              {/* 作品全体の概要（あらすじ） */}
+              {/* 作品全体の概要 */}
               <div className="p-5 rounded-2xl bg-slate-50 dark:bg-zinc-800/40 border border-slate-200/70 dark:border-zinc-800">
                 <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-zinc-400 mb-2">
                   <FileText className="w-4 h-4 text-indigo-500" />
-                  <span>作品全体の概要（あらすじ）</span>
+                  <span>作品全体の概要</span>
                 </div>
                 {record.overview ? (
                   <p className="text-sm sm:text-base leading-relaxed text-slate-700 dark:text-zinc-200 whitespace-pre-wrap">
@@ -221,6 +208,28 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
                 ) : (
                   <p className="text-sm text-slate-400 dark:text-zinc-500 italic">
                     この作品の概要データは登録されていません。
+                  </p>
+                )}
+              </div>
+
+              {/* あらすじ（ネタバレあり・1000文字程度） */}
+              <div className="p-5 rounded-2xl bg-amber-500/5 dark:bg-zinc-800/40 border border-amber-500/20 dark:border-zinc-800">
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-zinc-300">
+                    <Sparkles className="w-4 h-4 text-amber-500" />
+                    <span>あらすじ</span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/25">
+                    ネタバレあり
+                  </span>
+                </div>
+                {record.synopsis ? (
+                  <p className="text-sm leading-relaxed text-slate-700 dark:text-zinc-200 whitespace-pre-wrap">
+                    {record.synopsis}
+                  </p>
+                ) : (
+                  <p className="text-sm text-slate-400 dark:text-zinc-500 italic">
+                    あらすじデータはまだ登録されていません（「編集」から追加できます）。
                   </p>
                 )}
               </div>
@@ -350,7 +359,7 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
               </div>
 
               {/* 日付フィールド */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-600 dark:text-zinc-400 mb-1.5">
                     {cfg.dateLabel}
@@ -376,18 +385,6 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
                     />
                   </div>
                 )}
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 dark:text-zinc-400 mb-1.5">
-                    {cfg.watchedLabel}
-                  </label>
-                  <input
-                    type="date"
-                    value={watchedDate}
-                    onChange={(e) => setWatchedDate(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
-                  />
-                </div>
               </div>
 
               {/* ☆5評価 & 内部スコア */}
@@ -433,16 +430,30 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
                 </div>
               </div>
 
-              {/* 作品全体の概要（あらすじ） */}
+              {/* 作品全体の概要 */}
               <div>
                 <label className="block text-xs font-bold text-slate-600 dark:text-zinc-400 mb-1.5">
-                  作品全体の概要（あらすじ）
+                  作品全体の概要
                 </label>
                 <textarea
-                  rows={4}
+                  rows={3}
                   value={overview}
                   onChange={(e) => setOverview(e.target.value)}
-                  placeholder="APIから自動取得された作品概要が表示されます（必要に応じて補完可能）"
+                  placeholder="APIから自動取得された作品概要が表示されます"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+
+              {/* あらすじ（ネタバレあり・1000文字程度） */}
+              <div>
+                <label className="block text-xs font-bold text-slate-600 dark:text-zinc-400 mb-1.5">
+                  あらすじ（ネタバレあり・1000文字程度）
+                </label>
+                <textarea
+                  rows={6}
+                  value={synopsis}
+                  onChange={(e) => setSynopsis(e.target.value)}
+                  placeholder="ネタバレありのあらすじ（1000文字程度）"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
                 />
               </div>
