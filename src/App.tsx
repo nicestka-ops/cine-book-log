@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { CheckCircle2, Loader2 } from './components/Icons';
 import { LoginScreen } from './components/LoginScreen';
+import { AddMediaModal } from './components/AddMediaModal';
 import { MediaDetailModal } from './components/MediaDetailModal';
 import { AuthUserInfo, Navbar } from './components/Navbar';
 import { CollectionPage } from './pages/CollectionPage';
@@ -14,6 +15,7 @@ import {
   signOutUser,
 } from './services/firebase';
 import {
+  createUserRecord,
   deleteUserRecord,
   importUserRecordsBatch,
   loadThemePreference,
@@ -23,7 +25,7 @@ import {
   updateUserRecord,
 } from './services/storage';
 import { NOTION_MIGRATION_RECORDS } from './data/notionMigration';
-import { MediaRecord, NewMediaInput, PageTab, ThemeMode } from './types/media';
+import { MediaCategory, MediaRecord, NewMediaInput, PageTab, ThemeMode } from './types/media';
 
 export const App: React.FC = () => {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -35,6 +37,8 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<PageTab>('home');
   const [theme, setTheme] = useState<ThemeMode>(() => loadThemePreference());
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [addModalCategory, setAddModalCategory] = useState<MediaCategory>('movie');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // ダーク／ライトモード反映
@@ -103,6 +107,26 @@ export const App: React.FC = () => {
   const handleSelectTab = (tab: PageTab) => {
     setActiveTab(tab);
     window.scrollTo(0, 0);
+  };
+
+  const handleAddRecord = async (input: NewMediaInput) => {
+    if (firebaseUser) {
+      await createUserRecord(firebaseUser.uid, input);
+      showToast(`「${input.title}」をクラウドに保存しました！`);
+      return;
+    }
+
+    if (previewMode) {
+      const now = new Date().toISOString();
+      const temp: MediaRecord = {
+        ...input,
+        id: `preview-${Date.now()}`,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setRecords((prev) => [temp, ...prev]);
+      showToast(`「${input.title}」を追加しました（プレビュー表示）`);
+    }
   };
 
   const handleUpdateRecord = async (id: string, patch: Partial<NewMediaInput>) => {
@@ -311,6 +335,10 @@ export const App: React.FC = () => {
                 records={records}
                 onSelectRecord={(rec) => setSelectedRecordId(rec.id)}
                 onNavigate={handleSelectTab}
+                onOpenAddModal={(cat) => {
+                  setAddModalCategory(cat ?? 'movie');
+                  setAddModalOpen(true);
+                }}
                 pendingNotionCount={pendingNotionRecords.length}
                 onImportNotion={handleImportNotion}
                 pendingSyncCount={pendingSyncRecords.length}
@@ -340,6 +368,13 @@ export const App: React.FC = () => {
         onClose={() => setSelectedRecordId(null)}
         onUpdate={handleUpdateRecord}
         onDelete={handleDeleteRecord}
+      />
+
+      <AddMediaModal
+        isOpen={addModalOpen}
+        initialCategory={addModalCategory}
+        onClose={() => setAddModalOpen(false)}
+        onAddRecord={handleAddRecord}
       />
 
       {toastMessage && (

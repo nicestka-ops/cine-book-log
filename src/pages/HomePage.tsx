@@ -6,6 +6,7 @@ import {
   Cloud,
   Crown,
   Loader2,
+  PlusCircle,
   Sparkles,
   Trophy,
 } from '../components/Icons';
@@ -26,6 +27,7 @@ interface HomePageProps {
   records: MediaRecord[];
   onSelectRecord: (record: MediaRecord) => void;
   onNavigate: (tab: PageTab) => void;
+  onOpenAddModal: (category?: MediaCategory) => void;
   pendingNotionCount?: number;
   onImportNotion?: () => Promise<void> | void;
   pendingSyncCount?: number;
@@ -60,6 +62,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   records,
   onSelectRecord,
   onNavigate,
+  onOpenAddModal,
   pendingNotionCount = 0,
   onImportNotion,
   pendingSyncCount = 0,
@@ -146,6 +149,14 @@ export const HomePage: React.FC<HomePageProps> = ({
               </span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => onOpenAddModal('movie')}
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-zinc-950 font-bold text-sm shadow-lg shadow-amber-500/25 transition cursor-pointer"
+          >
+            <PlusCircle className="w-5 h-5" />
+            <span>作品を追加する</span>
+          </button>
         </div>
       </div>
     );
@@ -301,6 +312,14 @@ export const HomePage: React.FC<HomePageProps> = ({
                   >
                     <span>作品詳細・あらすじを開く</span>
                     <ChevronRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenAddModal(heroRecord.category)}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-sm shadow-lg transition cursor-pointer"
+                  >
+                    <PlusCircle className="w-4 h-4" />
+                    <span>作品を追加する</span>
                   </button>
                 </div>
 
