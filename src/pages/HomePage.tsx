@@ -6,7 +6,6 @@ import {
   Cloud,
   Crown,
   Loader2,
-  PlusCircle,
   Sparkles,
   Trophy,
 } from '../components/Icons';
@@ -124,8 +123,8 @@ export const HomePage: React.FC<HomePageProps> = ({
         <h2 className="text-2xl font-black text-slate-900 dark:text-white">
           まだ作品が記録されていません
         </h2>
-        <p className="text-sm text-slate-500 dark:text-zinc-400 max-w-md mx-auto leading-relaxed">
-          「新規作品追加」から映画・ドラマ・アニメ・小説を検索して追加すると、実物のポスター／表紙画像とともに最新作のヒーロー展示とカテゴリー別TOP3ランキングが表示されます。
+          <p className="text-sm text-slate-500 dark:text-zinc-400 max-w-md mx-auto leading-relaxed">
+          Notionから移行した作品データを読み込むと、実物のポスター／表紙画像とともに最新作のヒーロー展示とカテゴリー別TOP3ランキングが表示されます。
         </p>
         <div className="flex flex-wrap items-center justify-center gap-3">
           {pendingNotionCount > 0 && onImportNotion && (
@@ -147,14 +146,6 @@ export const HomePage: React.FC<HomePageProps> = ({
               </span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => onNavigate('add')}
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-zinc-950 font-bold text-sm shadow-lg shadow-amber-500/25 transition cursor-pointer"
-          >
-            <PlusCircle className="w-5 h-5" />
-            <span>最初の作品を追加する</span>
-          </button>
         </div>
       </div>
     );
@@ -308,16 +299,8 @@ export const HomePage: React.FC<HomePageProps> = ({
                     onClick={() => onSelectRecord(heroRecord)}
                     className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white text-zinc-950 hover:bg-amber-400 font-bold text-sm transition shadow-lg cursor-pointer"
                   >
-                    <span>作品詳細・概要を開く</span>
+                    <span>作品詳細・あらすじを開く</span>
                     <ChevronRight className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('add')}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-sm backdrop-blur-md border border-white/15 transition cursor-pointer"
-                  >
-                    <PlusCircle className="w-4 h-4 text-amber-400" />
-                    <span>新しく記録する</span>
                   </button>
                 </div>
 
@@ -403,16 +386,9 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                 {topItems.length === 0 ? (
                   <div className="py-12 text-center rounded-2xl border border-dashed border-slate-200 dark:border-zinc-800">
-                    <p className="text-sm text-slate-400 dark:text-zinc-500 mb-3">
+                    <p className="text-sm text-slate-400 dark:text-zinc-500">
                       {cfg.label}の記録がまだありません
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('add')}
-                      className="text-xs font-bold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
-                    >
-                      ＋ {cfg.label}を追加する
-                    </button>
                   </div>
                 ) : (
                   <div className="grid grid-cols-3 gap-3 sm:gap-4">

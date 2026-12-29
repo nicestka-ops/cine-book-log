@@ -7,7 +7,6 @@ import {
   LayoutGrid,
   LogOut,
   Moon,
-  PlusCircle,
   Sun,
 } from './Icons';
 import { PageTab, ThemeMode } from '../types/media';
@@ -39,7 +38,6 @@ const NAV_ITEMS: Array<{
   { id: 'home', label: 'ホーム', mobileLabel: 'ホーム', icon: Home },
   { id: 'timeline', label: '公開日（年表）', mobileLabel: '公開日年表', icon: CalendarClock },
   { id: 'collection', label: '見た作品一覧', mobileLabel: '作品一覧', icon: LayoutGrid },
-  { id: 'add', label: '新規作品追加', mobileLabel: '作品追加', icon: PlusCircle },
 ];
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -163,7 +161,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         aria-label="モバイルナビゲーション"
         className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-slate-200/90 dark:border-zinc-800/90 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-xl pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="grid grid-cols-4 h-16">
+        <div className="grid grid-cols-3 h-16">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;

@@ -4,7 +4,6 @@ import { CheckCircle2, Loader2 } from './components/Icons';
 import { LoginScreen } from './components/LoginScreen';
 import { MediaDetailModal } from './components/MediaDetailModal';
 import { AuthUserInfo, Navbar } from './components/Navbar';
-import { AddMediaPage } from './pages/AddMediaPage';
 import { CollectionPage } from './pages/CollectionPage';
 import { HomePage } from './pages/HomePage';
 import { TimelinePage } from './pages/TimelinePage';
@@ -15,7 +14,6 @@ import {
   signOutUser,
 } from './services/firebase';
 import {
-  createUserRecord,
   deleteUserRecord,
   importUserRecordsBatch,
   loadThemePreference,
@@ -107,29 +105,6 @@ export const App: React.FC = () => {
     window.scrollTo(0, 0);
   };
 
-  const handleAddRecord = async (input: NewMediaInput) => {
-    if (firebaseUser) {
-      await createUserRecord(firebaseUser.uid, input);
-      showToast(`「${input.title}」をクラウドに保存しました！`);
-      handleSelectTab('home');
-      return;
-    }
-
-    // 環境変数設定前の一時UIプレビューモード用（メモリ保持）
-    if (previewMode) {
-      const now = new Date().toISOString();
-      const temp: MediaRecord = {
-        ...input,
-        id: `preview-${Date.now()}`,
-        createdAt: now,
-        updatedAt: now,
-      };
-      setRecords((prev) => [temp, ...prev]);
-      showToast(`「${input.title}」を追加しました（プレビュー表示）`);
-      handleSelectTab('home');
-    }
-  };
-
   const handleUpdateRecord = async (id: string, patch: Partial<NewMediaInput>) => {
     if (firebaseUser) {
       await updateUserRecord(firebaseUser.uid, id, patch);
@@ -176,8 +151,16 @@ export const App: React.FC = () => {
     (n) => !records.some((r) => r.category === n.category && r.title === n.title)
   );
 
-  // 既に登録済みの作品で「あらすじ(synopsis)」が未設定のものを抽出
-  const pendingSyncRecords = records.filter((r) => !r.synopsis || r.synopsis.trim() === '');
+  // 既に登録済みの作品で「あらすじ(synopsis)」が未設定・重複・または最新データと異なるものを抽出
+  const pendingSyncRecords = records.filter((r) => {
+    if (!r.synopsis || r.synopsis.trim() === '') return true;
+    if (r.overview && r.synopsis.trim() === r.overview.trim()) return true;
+    const matched = NOTION_MIGRATION_RECORDS.find(
+      (n) => n.category === r.category && n.title === r.title
+    );
+    if (matched && matched.synopsis && matched.synopsis !== r.synopsis) return true;
+    return false;
+  });
 
   const handleImportNotion = async () => {
     if (pendingNotionRecords.length === 0) return;
@@ -348,8 +331,6 @@ export const App: React.FC = () => {
                 onSelectRecord={(rec) => setSelectedRecordId(rec.id)}
               />
             )}
-
-            {activeTab === 'add' && <AddMediaPage onAddRecord={handleAddRecord} />}
           </>
         )}
       </main>

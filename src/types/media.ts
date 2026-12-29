@@ -1,6 +1,6 @@
 export type MediaCategory = 'movie' | 'drama' | 'anime' | 'novel';
 
-export type PageTab = 'home' | 'timeline' | 'collection' | 'add';
+export type PageTab = 'home' | 'timeline' | 'collection';
 
 export type ThemeMode = 'dark' | 'light';
 
