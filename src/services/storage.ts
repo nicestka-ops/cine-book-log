@@ -8,6 +8,7 @@ import {
   Unsubscribe,
   UpdateData,
   updateDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import { MediaCategory, MediaRecord, NewMediaInput, ThemeMode } from '../types/media';
 import { db } from './firebase';
@@ -127,6 +128,38 @@ export async function deleteUserRecord(uid: string, recordId: string): Promise<v
   }
   const docRef = doc(db, 'users', uid, 'records', recordId);
   await deleteDoc(docRef);
+}
+
+/**
+ * Cloud Firestore へ複数作品を一括インポート（Notion移行用）
+ */
+export async function importUserRecordsBatch(
+  uid: string,
+  inputs: NewMediaInput[]
+): Promise<number> {
+  if (!db) {
+    throw new Error('Firestore が初期化されていません。');
+  }
+  if (inputs.length === 0) return 0;
+
+  const colRef = collection(db, 'users', uid, 'records');
+  const batch = writeBatch(db);
+  const baseTime = Date.now();
+
+  inputs.forEach((input, idx) => {
+    const newDocRef = doc(colRef);
+    const ts = new Date(baseTime - idx * 1000).toISOString();
+    const payload = sanitizeForFirestore({
+      ...input,
+      overview: input.overview ?? '',
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    batch.set(newDocRef, payload);
+  });
+
+  await batch.commit();
+  return inputs.length;
 }
 
 /**

@@ -4,7 +4,9 @@ import {
   Calendar,
   ChevronRight,
   Clock,
+  Cloud,
   Crown,
+  Loader2,
   PlusCircle,
   Sparkles,
   Trophy,
@@ -26,6 +28,8 @@ interface HomePageProps {
   records: MediaRecord[];
   onSelectRecord: (record: MediaRecord) => void;
   onNavigate: (tab: PageTab) => void;
+  pendingNotionCount?: number;
+  onImportNotion?: () => Promise<void> | void;
 }
 
 const RANK_STYLES: Record<
@@ -56,7 +60,20 @@ export const HomePage: React.FC<HomePageProps> = ({
   records,
   onSelectRecord,
   onNavigate,
+  pendingNotionCount = 0,
+  onImportNotion,
 }) => {
+  const [importingNotion, setImportingNotion] = useState(false);
+
+  const handleImportClick = async () => {
+    if (!onImportNotion || importingNotion) return;
+    setImportingNotion(true);
+    try {
+      await onImportNotion();
+    } finally {
+      setImportingNotion(false);
+    }
+  };
   // 最近視聴・登録した作品順（視聴日が新しい順 → 登録日時が新しい順）
   const recentRecords = useMemo(() => {
     return [...records].sort((a, b) => {
@@ -98,14 +115,35 @@ export const HomePage: React.FC<HomePageProps> = ({
         <p className="text-sm text-slate-500 dark:text-zinc-400 max-w-md mx-auto leading-relaxed">
           「新規作品追加」から映画・ドラマ・アニメ・小説を検索して追加すると、実物のポスター／表紙画像とともに最新作のヒーロー展示とカテゴリー別TOP3ランキングが表示されます。
         </p>
-        <button
-          type="button"
-          onClick={() => onNavigate('add')}
-          className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-zinc-950 font-bold text-sm shadow-lg shadow-amber-500/25 transition cursor-pointer"
-        >
-          <PlusCircle className="w-5 h-5" />
-          <span>最初の作品を追加する</span>
-        </button>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {pendingNotionCount > 0 && onImportNotion && (
+            <button
+              type="button"
+              onClick={handleImportClick}
+              disabled={importingNotion}
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 disabled:opacity-50 text-white font-bold text-sm shadow-lg shadow-emerald-500/25 transition cursor-pointer"
+            >
+              {importingNotion ? (
+                <Loader2 className="w-5 h-5 animate-spin" />
+              ) : (
+                <Cloud className="w-5 h-5" />
+              )}
+              <span>
+                {importingNotion
+                  ? 'Notionデータを移行中...'
+                  : `Notion記録を一括移行する（${pendingNotionCount}件）`}
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onNavigate('add')}
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-zinc-950 font-bold text-sm shadow-lg shadow-amber-500/25 transition cursor-pointer"
+          >
+            <PlusCircle className="w-5 h-5" />
+            <span>最初の作品を追加する</span>
+          </button>
+        </div>
       </div>
     );
   }
@@ -114,6 +152,33 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   return (
     <div className="space-y-12">
+      {pendingNotionCount > 0 && onImportNotion && (
+        <div className="p-4 sm:p-5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="text-sm font-black text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+              <Cloud className="w-4 h-4" />
+              <span>Notionから読み取った未登録の作品が {pendingNotionCount} 件あります</span>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-zinc-300">
+              実物ポスター・公開日・概要付きでそのままクラウドへ一括移行できます（重複登録はされません）。
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleImportClick}
+            disabled={importingNotion}
+            className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs sm:text-sm shadow-md transition cursor-pointer"
+          >
+            {importingNotion ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Cloud className="w-4 h-4" />
+            )}
+            <span>{importingNotion ? '移行中...' : `一括インポート（${pendingNotionCount}件）`}</span>
+          </button>
+        </div>
+      )}
+
       {/* ① 最近見た作品（ヒーローセクション） */}
       {heroRecord && heroCfg && (
         <section aria-label="最近見た作品">

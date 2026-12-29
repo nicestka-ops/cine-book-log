@@ -17,11 +17,13 @@ import {
 import {
   createUserRecord,
   deleteUserRecord,
+  importUserRecordsBatch,
   loadThemePreference,
   saveThemePreference,
   subscribeUserRecords,
   updateUserRecord,
 } from './services/storage';
+import { NOTION_MIGRATION_RECORDS } from './data/notionMigration';
 import { MediaRecord, NewMediaInput, PageTab, ThemeMode } from './types/media';
 
 export const App: React.FC = () => {
@@ -169,6 +171,33 @@ export const App: React.FC = () => {
     setSelectedRecordId(null);
   };
 
+  const pendingNotionRecords = NOTION_MIGRATION_RECORDS.filter(
+    (n) => !records.some((r) => r.category === n.category && r.title === n.title)
+  );
+
+  const handleImportNotion = async () => {
+    if (pendingNotionRecords.length === 0) return;
+    if (firebaseUser) {
+      const count = await importUserRecordsBatch(firebaseUser.uid, pendingNotionRecords);
+      showToast(`Notionから${count}件の作品記録をクラウドへ移行しました！`);
+      return;
+    }
+    if (previewMode) {
+      const baseTime = Date.now();
+      const added: MediaRecord[] = pendingNotionRecords.map((input, idx) => {
+        const ts = new Date(baseTime - idx * 1000).toISOString();
+        return {
+          ...input,
+          id: `notion-preview-${idx}-${baseTime}`,
+          createdAt: ts,
+          updatedAt: ts,
+        };
+      });
+      setRecords((prev) => [...added, ...prev]);
+      showToast(`Notionから${added.length}件の作品を取り込みました（プレビュー）`);
+    }
+  };
+
   // 認証初期化中ローディング
   if (authLoading) {
     return (
@@ -234,6 +263,8 @@ export const App: React.FC = () => {
                 records={records}
                 onSelectRecord={(rec) => setSelectedRecordId(rec.id)}
                 onNavigate={handleSelectTab}
+                pendingNotionCount={pendingNotionRecords.length}
+                onImportNotion={handleImportNotion}
               />
             )}
 
