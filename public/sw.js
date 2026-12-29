@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cine-book-log-v2';
+const CACHE_NAME = 'cine-book-log-v3';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -18,8 +18,8 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
-  // Let external API and Firebase requests pass straight through to network
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
 
   event.respondWith(
     fetch(event.request).catch(() => caches.match(event.request))
