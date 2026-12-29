@@ -427,11 +427,11 @@ export async function enrichSelectedCandidate(
     }
   }
 
-  // あらすじ（ネタバレあり約1000文字）がまだ空の場合は、日本語Wikipedia等から自動取得
-  if (!enriched.synopsis && enriched.title) {
+  // あらすじ（ネタバレあり約1000文字）または概要がまだ空の場合は、日本語Wikipedia等から自動取得
+  if ((!enriched.synopsis || !enriched.overview) && enriched.title) {
     try {
       const res = await fetch(
-        `/api/search?category=synopsis&q=${encodeURIComponent(enriched.title)}`
+        `/api/search?category=synopsis&q=${encodeURIComponent(enriched.title)}&mediaCategory=${encodeURIComponent(enriched.category)}`
       );
       if (res.ok) {
         const data = (await res.json()) as { overview?: string; synopsis?: string };

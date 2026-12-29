@@ -32,25 +32,43 @@ function stripHtml(text) {
 function truncateCleanly(text, targetLen = 1000) {
   if (!text) return '';
   const cleaned = text.replace(/\n{3,}/g, '\n\n').trim();
-  if (cleaned.length <= targetLen + 80) return cleaned;
-  const slice = cleaned.slice(0, targetLen + 80);
+  if (cleaned.length <= targetLen + 60) return cleaned;
+  const slice = cleaned.slice(0, targetLen + 60);
   const lastPeriod = slice.lastIndexOf('。');
-  if (lastPeriod >= Math.max(80, targetLen - 220)) {
+  if (lastPeriod >= Math.max(40, Math.floor(targetLen * 0.55))) {
     return slice.slice(0, lastPeriod + 1);
   }
   return cleaned.slice(0, targetLen).trim() + '…';
 }
 
 /**
- * 複数シーズン（第1期・第2期、Season 1・2、第1章・第2章など）がある場合に
+ * 複数シーズン（第1期・第2期、第一部・第二部、Season 1・2、第1章・第2章など）がある場合に
  * 片方に文字数が偏らないよう、各パートへ均等に文字数を配分して約1000文字に整形する
  */
 function balanceMultiSectionText(rawSection, totalTargetLen = 1000) {
-  const normalized = rawSection.replace(/\n{3,}/g, '\n\n').trim();
+  const normalized = rawSection
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/^====\s*(.+?)\s*====$/gm, '=== $1 ===')
+    .trim();
   if (!normalized) return '';
 
+  // 1) Wikipediaの === サブ見出し === で分割
   const subHeadingRegex = /^===\s*(.+?)\s*===$/gm;
-  const matches = [...normalized.matchAll(subHeadingRegex)];
+  let matches = [...normalized.matchAll(subHeadingRegex)];
+
+  // 2) === が無い場合でも、「第一部...」「第二部...」「第1期...」「第2期...」の単独行見出しを検出
+  if (matches.length <= 1) {
+    const plainPartRegex =
+      /^(?:第[一二三四五六七八九十0-9０-９]+(?:部|期|章|シーズン)|Season\s*\d+|Part\s*\d+)(?:[「『（(].*?[」』）)])?$/gm;
+    const plainMatches = [...normalized.matchAll(plainPartRegex)];
+    if (plainMatches.length >= 2) {
+      matches = plainMatches.map((m) => {
+        const arr = [m[0], m[0]];
+        arr.index = m.index;
+        return arr;
+      });
+    }
+  }
 
   if (matches.length <= 1) {
     const plain = normalized.replace(/^===\s*(.+?)\s*===$/gm, '【$1】').trim();
@@ -58,13 +76,15 @@ function balanceMultiSectionText(rawSection, totalTargetLen = 1000) {
   }
 
   const parts = [];
-  // 先頭見出し前の導入テキストがあれば保持
   const preamble = normalized.slice(0, matches[0].index).trim();
   for (let i = 0; i < matches.length; i++) {
-    const headingTitle = matches[i][1].trim();
+    const headingTitle = matches[i][1].replace(/^=+\s*|\s*=+$/g, '').trim();
     const startIdx = matches[i].index + matches[i][0].length;
     const endIdx = i + 1 < matches.length ? matches[i + 1].index : normalized.length;
-    const body = normalized.slice(startIdx, endIdx).trim();
+    const body = normalized
+      .slice(startIdx, endIdx)
+      .replace(/^===\s*(.+?)\s*===$/gm, '【$1】')
+      .trim();
     if (body) {
       parts.push({ heading: `【${headingTitle}】`, body });
     }
@@ -75,13 +95,13 @@ function balanceMultiSectionText(rawSection, totalTargetLen = 1000) {
     return truncateCleanly(plain, totalTargetLen);
   }
 
-  const preambleLen = preamble ? Math.min(preamble.length, 120) : 0;
-  const available = Math.max(400, totalTargetLen - preambleLen);
-  const perPartBudget = Math.max(150, Math.floor(available / parts.length));
+  const preambleLen = preamble ? Math.min(preamble.length, 100) : 0;
+  const available = Math.max(300, totalTargetLen - preambleLen);
+  const perPartBudget = Math.max(60, Math.floor(available / parts.length));
 
   const balanced = parts.map((p) => `${p.heading}\n${truncateCleanly(p.body, perPartBudget)}`);
   if (preamble) {
-    return `${truncateCleanly(preamble, 120)}\n\n${balanced.join('\n\n')}`;
+    return `${truncateCleanly(preamble, 100)}\n\n${balanced.join('\n\n')}`;
   }
   return balanced.join('\n\n');
 }
@@ -90,20 +110,36 @@ function balanceMultiSectionText(rawSection, totalTargetLen = 1000) {
  * 日本語Wikipediaの全文テキストから「概要（導入部）」と「あらすじ（ネタバレあり・均等配分約1000文字）」を抽出する
  */
 function parseJaWikiArticle(fullText) {
-  if (!fullText) return { overview: '', synopsis: '' };
+  if (!fullText) return { overview: '', synopsis: '', isDisambiguation: false };
   const text = fullText.trim();
   const firstHeadingIdx = text.search(/^==\s*[^=]+?\s*==$/m);
   const overview = (firstHeadingIdx >= 0 ? text.slice(0, firstHeadingIdx) : text).trim();
 
-  // あらすじ・ストーリーセクションを探す
+  const isDisambiguation =
+    overview.length < 140 &&
+    (overview.includes('曖昧さ回避') ||
+      overview.includes('以下を指す') ||
+      overview.includes('以下のいずれか') ||
+      text.includes('{{aimai}}'));
+
+  if (isDisambiguation) {
+    return { overview: '', synopsis: '', isDisambiguation: true };
+  }
+
+  // あらすじ・ストーリーセクションを探す（部分一致も含む）
   const sectionRegex =
-    /^={2,3}\s*(?:あらすじ|ストーリー|物語|概要・あらすじ|プロット)\s*={2,3}$/m;
-  const match = sectionRegex.exec(text);
+    /^={2,3}\s*[^=\n]*(?:あらすじ|ストーリー|物語|プロット)[^=\n]*\s*={2,3}$/m;
+  let match = sectionRegex.exec(text);
+
+  // あらすじ見出しが無い場合は「内容」「概要」などを補助チェック
+  if (!match) {
+    const fallbackSectionRegex = /^={2,3}\s*(?:内容|作品内容)\s*={2,3}$/m;
+    match = fallbackSectionRegex.exec(text);
+  }
 
   let synopsis = '';
   if (match) {
     const afterHeading = text.slice(match.index + match[0].length).trim();
-    // 次の同レベル見出し (== ... ==、ただし === は除外) までを取得
     const nextMainHeading = afterHeading.search(/^==(?!=)\s*[^=]+?\s*==(?!=)$/m);
     const rawSection =
       nextMainHeading >= 0 ? afterHeading.slice(0, nextMainHeading) : afterHeading;
@@ -113,6 +149,7 @@ function parseJaWikiArticle(fullText) {
   return {
     overview: truncateCleanly(overview, 400),
     synopsis,
+    isDisambiguation: false,
   };
 }
 
@@ -162,9 +199,6 @@ async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 4500) {
   }
 }
 
-/**
- * 日本語Wikipediaから複数タイトルの「概要」と「あらすじ（ネタバレあり1000文字程度）」を一括取得
- */
 async function fetchJaWikiArticles(titles) {
   const unique = [...new Set(titles.filter(Boolean))].slice(0, 12);
   const map = new Map();
@@ -430,42 +464,83 @@ async function searchMovieOrDrama(category, query) {
   });
 }
 
+const CATEGORY_WIKI_SUFFIXES = {
+  movie: ['(映画)', '映画'],
+  drama: ['(テレビドラマ)', 'テレビドラマ', 'ドラマ'],
+  anime: ['(アニメ)', 'アニメ'],
+  novel: ['(小説)', '(漫画)', '小説'],
+};
+
 /**
- * 単一タイトルの日本語Wikipediaから「概要」「あらすじ（ネタバレあり約1000文字）」を取得する補助エンドポイント
+ * 単一タイトルの日本語Wikipediaから「概要」「あらすじ（ネタバレあり均等配分約1000文字）」を取得
+ * 曖昧さ回避ページに当たった場合はカテゴリーに応じた記事（(映画)/(テレビドラマ)/(アニメ)/(小説)）を自動再検索する
  */
-export async function lookupJaSynopsisByTitle(title) {
+export async function lookupJaSynopsisByTitle(title, mediaCategory = '') {
   const clean = (title || '').trim();
   if (!clean) return { overview: '', synopsis: '' };
-  const map = await fetchJaWikiArticles([clean]);
-  const direct = map.get(clean);
-  if (direct && (direct.synopsis || direct.overview)) {
-    return direct;
+
+  const suffixes = CATEGORY_WIKI_SUFFIXES[mediaCategory] || ['(映画)', '(アニメ)', '(小説)', '(漫画)'];
+  const candidateTitles = [
+    clean,
+    ...suffixes.filter((s) => s.startsWith('(')).map((s) => `${clean} ${s}`),
+  ];
+
+  const batchMap = await fetchJaWikiArticles(candidateTitles);
+  const direct = batchMap.get(clean);
+  if (direct && !direct.isDisambiguation && direct.synopsis) {
+    return { overview: direct.overview, synopsis: direct.synopsis };
   }
 
-  // 直接一致がない場合はWikipedia検索APIで最も近い記事を探す
-  try {
-    const searchUrl =
-      `${JAWIKI_API_URL}?action=query&list=search&srsearch=${encodeURIComponent(clean)}&srlimit=2&format=json`;
-    const searchJson = await fetchJsonWithTimeout(searchUrl, { headers: COMMON_HEADERS }, 3500);
-    const firstTitle = searchJson.query?.search?.[0]?.title;
-    if (firstTitle) {
-      const m2 = await fetchJaWikiArticles([firstTitle]);
-      return m2.get(firstTitle) || { overview: '', synopsis: '' };
+  for (const t of candidateTitles.slice(1)) {
+    const f = batchMap.get(t);
+    if (f && !f.isDisambiguation && (f.synopsis || f.overview)) {
+      return {
+        overview: f.overview || (direct && direct.overview.length >= 100 ? direct.overview : ''),
+        synopsis: f.synopsis || '',
+      };
     }
-  } catch {
-    // ignore
   }
+
+  if (direct && !direct.isDisambiguation && direct.overview.length >= 120) {
+    return { overview: direct.overview, synopsis: '' };
+  }
+
+  // 直接一致・サフィックス一致がヒットしない場合は Wikipedia 検索APIで最有力記事を取得
+  const searchTerms = mediaCategory
+    ? [`${clean} ${suffixes[1] || ''}`.trim(), clean]
+    : [clean];
+
+  for (const term of searchTerms) {
+    try {
+      const searchUrl =
+        `${JAWIKI_API_URL}?action=query&list=search&srsearch=${encodeURIComponent(term)}&srlimit=4&format=json`;
+      const searchJson = await fetchJsonWithTimeout(searchUrl, { headers: COMMON_HEADERS }, 3500);
+      const titles = (searchJson.query?.search || []).map((s) => s.title).filter(Boolean);
+      if (titles.length > 0) {
+        const m2 = await fetchJaWikiArticles(titles);
+        for (const t of titles) {
+          const item = m2.get(t);
+          if (item && !item.isDisambiguation && (item.synopsis || item.overview)) {
+            return { overview: item.overview, synopsis: item.synopsis };
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   return { overview: '', synopsis: '' };
 }
 
-export async function handleMediaSearchRequest(category, query) {
+export async function handleMediaSearchRequest(category, query, mediaCategory = '') {
   const trimmed = (query || '').trim();
   if (!trimmed) {
     return { candidates: [], providerLabel: 'メディア検索API' };
   }
 
   if (category === 'synopsis') {
-    const res = await lookupJaSynopsisByTitle(trimmed);
+    const res = await lookupJaSynopsisByTitle(trimmed, mediaCategory);
     return { ...res, candidates: [], providerLabel: 'Wikipedia JP' };
   }
 
@@ -494,9 +569,10 @@ export default async function handler(req, res) {
 
   const category = String(req.query?.category || 'movie');
   const q = String(req.query?.q || '');
+  const mediaCategory = String(req.query?.mediaCategory || '');
 
   try {
-    const result = await handleMediaSearchRequest(category, q);
+    const result = await handleMediaSearchRequest(category, q, mediaCategory);
     return res.status(200).json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : '検索中にエラーが発生しました';

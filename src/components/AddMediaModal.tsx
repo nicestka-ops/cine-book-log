@@ -180,16 +180,16 @@ export const AddMediaModal: React.FC<AddMediaModalProps> = ({
       let finalOverview = overview.trim();
       let finalSynopsis = synopsis.trim();
 
-      // あらすじ（または概要）が未取得のまま保存された場合も、保存と同時に自動取得する
-      if (!finalSynopsis) {
+      // 概要またはあらすじが未取得のまま保存された場合も、保存と同時に自動取得する
+      if (!finalSynopsis || !finalOverview) {
         try {
           const res = await fetch(
-            `/api/search?category=synopsis&q=${encodeURIComponent(finalTitle)}`
+            `/api/search?category=synopsis&q=${encodeURIComponent(finalTitle)}&mediaCategory=${encodeURIComponent(category)}`
           );
           if (res.ok) {
             const data = (await res.json()) as { overview?: string; synopsis?: string };
             if (!finalOverview && data.overview) finalOverview = data.overview;
-            if (data.synopsis) finalSynopsis = data.synopsis;
+            if (!finalSynopsis && data.synopsis) finalSynopsis = data.synopsis;
           }
         } catch {
           // ignore network fallback error
