@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  AlertCircle,
   Award,
   Calendar,
   Check,
@@ -231,14 +230,10 @@ export const AddMediaPage: React.FC<AddMediaPageProps> = ({ onAddRecord }) => {
           )}
         </div>
 
-        {/* TMDB APIキー未設定時の案内（映画・ドラマ・アニメ選択時） */}
+        {/* TMDB APIキー未設定時の補足（公開APIで実物ポスター検索可能） */}
         {category !== 'novel' && !tmdbReady && (
-          <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5 text-xs text-amber-700 dark:text-amber-300">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <div>
-              <span className="font-bold">VITE_TMDB_API_KEY が未設定です：</span>{' '}
-              <code>.env</code>（またはVercelの環境変数）に TMDB APIキーを設定すると、映画・ドラマ・アニメの実物ポスター画像と日本語概要が自動検索されます。（小説・書籍等は Google Books API により今すぐ検索可能です）
-            </div>
+          <div className="px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-zinc-800/70 text-[11px] text-slate-500 dark:text-zinc-400">
+            現在、公開メディアAPIから実物ポスターと概要を自動検索します（環境変数に <code>VITE_TMDB_API_KEY</code> を追加すると TMDB API 日本語データへ自動切替されます）。
           </div>
         )}
 

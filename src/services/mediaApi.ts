@@ -1,9 +1,10 @@
 import { MediaCategory, MediaSearchCandidate } from '../types/media';
 
 const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
-// 高画質な実物ポスター画像URL（w780）
 const TMDB_POSTER_BASE = 'https://image.tmdb.org/t/p/w780';
 const GOOGLE_BOOKS_BASE_URL = 'https://www.googleapis.com/books/v1/volumes';
+const JIKAN_ANIME_BASE_URL = 'https://api.jikan.moe/v4/anime';
+const ITUNES_SEARCH_BASE_URL = 'https://itunes.apple.com/search';
 
 interface TmdbSearchItem {
   id: number;
@@ -59,6 +60,37 @@ interface GoogleBookVolume {
   };
 }
 
+interface ItunesSearchItem {
+  trackId?: number;
+  collectionId?: number;
+  trackName?: string;
+  collectionName?: string;
+  artistName?: string;
+  releaseDate?: string;
+  longDescription?: string;
+  shortDescription?: string;
+  description?: string;
+  artworkUrl100?: string;
+}
+
+interface JikanAnimeItem {
+  mal_id: number;
+  title?: string;
+  title_japanese?: string;
+  synopsis?: string;
+  studios?: Array<{ name: string }>;
+  images?: {
+    jpg?: {
+      large_image_url?: string;
+      image_url?: string;
+    };
+  };
+  aired?: {
+    from?: string | null;
+    to?: string | null;
+  };
+}
+
 export function getTmdbApiKey(): string {
   return (import.meta.env.VITE_TMDB_API_KEY as string | undefined)?.trim() ?? '';
 }
@@ -71,15 +103,10 @@ export function getGoogleBooksApiKey(): string {
   return (import.meta.env.VITE_GOOGLE_BOOKS_API_KEY as string | undefined)?.trim() ?? '';
 }
 
-/**
- * TMDB v3 APIキー (32文字hex) と v4 Read Access Token (JWT: eyJ...) の両方に対応する共通フェッチ
- */
 async function fetchTmdbJson<T>(path: string, params: Record<string, string> = {}): Promise<T> {
   const key = getTmdbApiKey();
   if (!key) {
-    throw new Error(
-      'TMDB APIキーが設定されていません。.env に VITE_TMDB_API_KEY を設定してください。'
-    );
+    throw new Error('VITE_TMDB_API_KEY is not set');
   }
 
   const isBearerToken = key.startsWith('eyJ') || key.length > 64;
@@ -121,9 +148,6 @@ function stripHtmlTags(text?: string): string {
   return text.replace(/<[^>]*>/g, '').trim();
 }
 
-/**
- * Google Books の表紙サムネイルURLを高解像度HTTPS URLへ変換
- */
 function resolveGoogleBooksCoverUrl(links?: GoogleBookImageLinks): string {
   if (!links) return '';
   const raw =
@@ -134,13 +158,11 @@ function resolveGoogleBooksCoverUrl(links?: GoogleBookImageLinks): string {
     links.smallThumbnail ||
     '';
   if (!raw) return '';
-  return raw
-    .replace(/^http:\/\//i, 'https://')
-    .replace('&edge=curl', '');
+  return raw.replace(/^http:\/\//i, 'https://').replace('&edge=curl', '');
 }
 
 /**
- * TMDB API から映画・ドラマ・アニメの実物ポスター画像・概要・公開日を検索（日本語 language=ja-JP）
+ * TMDB API から映画・ドラマ・アニメの実物ポスター画像・日本語概要・公開日を検索（language=ja-JP）
  */
 async function searchViaTmdb(
   category: 'movie' | 'drama' | 'anime',
@@ -155,7 +177,6 @@ async function searchViaTmdb(
 
   let items = data.results ?? [];
 
-  // アニメ選択時は Animation (genre_id: 16) を上位に、ドラマ選択時は実写TVシリーズを上位に並び替え
   if (category === 'anime') {
     items = [...items].sort((a, b) => {
       const aAnime = a.genre_ids?.includes(16) ? 1 : 0;
@@ -175,7 +196,6 @@ async function searchViaTmdb(
     const rawDate = item.release_date || item.first_air_date || '';
     const releaseDate = normalizeDateString(rawDate);
     const year = rawDate ? rawDate.slice(0, 4) : '';
-    // 画像生成は一切行わず、TMDBの実物ポスター画像URLのみを使用
     const posterUrl = item.poster_path ? `${TMDB_POSTER_BASE}${item.poster_path}` : '';
     const orig = item.original_title || item.original_name || '';
 
@@ -194,21 +214,102 @@ async function searchViaTmdb(
   });
 }
 
-interface ItunesEbookItem {
-  trackId: number;
-  trackName?: string;
-  artistName?: string;
-  releaseDate?: string;
-  description?: string;
-  artworkUrl100?: string;
+/**
+ * TMDBキー未設定時の映画・ドラマ実物ポスター＆日本語概要取得（iTunes Search API JP）
+ */
+async function searchViaItunesMediaJp(
+  category: 'movie' | 'drama',
+  query: string
+): Promise<MediaSearchCandidate[]> {
+  const url = new URL(ITUNES_SEARCH_BASE_URL);
+  url.searchParams.set('term', query);
+  url.searchParams.set('country', 'jp');
+  url.searchParams.set('lang', 'ja_jp');
+  url.searchParams.set('media', category === 'movie' ? 'movie' : 'tvShow');
+  url.searchParams.set('entity', category === 'movie' ? 'movie' : 'tvSeason');
+  url.searchParams.set('limit', '12');
+
+  const res = await fetch(url.toString());
+  if (!res.ok) {
+    throw new Error(`メディア検索API エラー (HTTP ${res.status})`);
+  }
+
+  const data = (await res.json()) as { results?: ItunesSearchItem[] };
+  const items = data.results ?? [];
+
+  return items.map((item, idx) => {
+    const title = item.trackName || item.collectionName || '無題';
+    const releaseDate = normalizeDateString(item.releaseDate);
+    const year = releaseDate ? releaseDate.slice(0, 4) : '';
+    const posterUrl = item.artworkUrl100
+      ? item.artworkUrl100.replace(/100x100bb/i, '600x900bb')
+      : '';
+    const overview = stripHtmlTags(
+      item.longDescription || item.shortDescription || item.description
+    );
+    const id = item.trackId ?? item.collectionId ?? idx;
+
+    return {
+      externalId: `itunes-${category}-${id}`,
+      category,
+      title,
+      subtitle: item.artistName || undefined,
+      posterUrl,
+      releaseDate,
+      endDate: '',
+      year,
+      overview,
+      source: 'tmdb',
+    };
+  });
 }
 
 /**
- * Google Books API がキー未設定時のレート制限 (HTTP 429) になった際の
- * Apple Books (iTunes Search API JP) 実物表紙・概要フォールバック
+ * TMDBキー未設定時のアニメ実物キービジュアル＆放映期間取得（Jikan API + iTunes JP 概要補完）
+ */
+async function searchViaJikanAnime(query: string): Promise<MediaSearchCandidate[]> {
+  const url = new URL(JIKAN_ANIME_BASE_URL);
+  url.searchParams.set('q', query);
+  url.searchParams.set('limit', '12');
+  url.searchParams.set('sfw', 'true');
+
+  const res = await fetch(url.toString());
+  if (!res.ok) {
+    throw new Error(`アニメ検索API エラー (HTTP ${res.status})`);
+  }
+
+  const data = (await res.json()) as { data?: JikanAnimeItem[] };
+  const items = data.data ?? [];
+
+  return items.map((item) => {
+    const title = item.title_japanese || item.title || '無題';
+    const releaseDate = normalizeDateString(item.aired?.from);
+    const endDate = normalizeDateString(item.aired?.to);
+    const year = releaseDate ? releaseDate.slice(0, 4) : '';
+    const posterUrl =
+      item.images?.jpg?.large_image_url || item.images?.jpg?.image_url || '';
+    const studio = item.studios?.map((s) => s.name).join(' × ');
+
+    return {
+      externalId: `jikan-anime-${item.mal_id}`,
+      category: 'anime',
+      title,
+      subtitle: studio || item.title,
+      posterUrl,
+      releaseDate,
+      endDate,
+      year,
+      overview: (item.synopsis ?? '').trim(),
+      source: 'tmdb',
+    };
+  });
+}
+
+/**
+ * Google Books API がキー未設定で HTTP 429 になった際の Apple Books JP 実物表紙・概要フォールバック
  */
 async function searchViaAppleBooksJp(query: string): Promise<MediaSearchCandidate[]> {
-  const url = new URL('https://itunes.apple.com/search');
+  const url = new URL(ITUNES_SEARCH_BASE_URL);
   url.searchParams.set('term', query);
   url.searchParams.set('country', 'jp');
   url.searchParams.set('media', 'ebook');
@@ -219,10 +320,10 @@ async function searchViaAppleBooksJp(query: string): Promise<MediaSearchCandidat
     throw new Error(`書籍検索API エラー (HTTP ${res.status})`);
   }
 
-  const data = (await res.json()) as { results?: ItunesEbookItem[] };
+  const data = (await res.json()) as { results?: ItunesSearchItem[] };
   const items = data.results ?? [];
 
-  return items.map((item) => {
+  return items.map((item, idx) => {
     const title = item.trackName || '無題の書籍';
     const releaseDate = normalizeDateString(item.releaseDate);
     const year = releaseDate ? releaseDate.slice(0, 4) : '';
@@ -231,7 +332,7 @@ async function searchViaAppleBooksJp(query: string): Promise<MediaSearchCandidat
       : '';
 
     return {
-      externalId: `ibooks-${item.trackId}`,
+      externalId: `ibooks-${item.trackId ?? idx}`,
       category: 'novel',
       title,
       subtitle: item.artistName ? `${item.artistName} 著` : undefined,
@@ -262,19 +363,14 @@ async function searchViaGoogleBooks(
 
   const res = await fetch(url.toString());
   if (res.status === 429 && !apiKey) {
-    // キー未設定でGoogle Booksの匿名IP制限に達した場合は Apple Books JP 公開APIから実物表紙・概要を取得
     const fallbackCandidates = await searchViaAppleBooksJp(query);
     return {
       candidates: fallbackCandidates,
-      provider: 'Apple Books API (Google Books 429 フォールバック)',
+      provider: 'Apple Books API (実物表紙・概要)',
     };
   }
   if (!res.ok) {
-    throw new Error(
-      res.status === 429
-        ? 'Google Books API のリクエスト上限（HTTP 429）に達しました。.env に VITE_GOOGLE_BOOKS_API_KEY を設定してください。'
-        : `Google Books API エラー (HTTP ${res.status})`
-    );
+    throw new Error(`Google Books API エラー (HTTP ${res.status})`);
   }
 
   const data = (await res.json()) as { items?: GoogleBookVolume[] };
@@ -315,7 +411,7 @@ export interface SearchMediaResult {
 }
 
 /**
- * カテゴリーとキーワードから外部API（TMDB / Google Books）を検索して実物画像・概要を取得
+ * カテゴリーとキーワードから外部APIを検索してインターネット上の実物ポスター・表紙と概要を取得
  */
 export async function searchMediaCandidates(
   category: MediaCategory,
@@ -325,7 +421,12 @@ export async function searchMediaCandidates(
   if (!trimmed) {
     return {
       candidates: [],
-      providerLabel: category === 'novel' ? 'Google Books API' : 'TMDB API (ja-JP)',
+      providerLabel:
+        category === 'novel'
+          ? 'Google Books API'
+          : isTmdbConfigured()
+            ? 'TMDB API (ja-JP)'
+            : '公開メディアAPI',
     };
   }
 
@@ -346,27 +447,43 @@ export async function searchMediaCandidates(
     }
   }
 
-  // 映画・ドラマ・アニメ: TMDB API
-  if (!isTmdbConfigured()) {
-    return {
-      candidates: [],
-      providerLabel: 'TMDB API (未設定)',
-      errorMessage:
-        '映画・ドラマ・アニメの自動検索には .env（またはVercel環境変数）の VITE_TMDB_API_KEY 設定が必要です。',
-    };
+  // 映画・ドラマ・アニメ: VITE_TMDB_API_KEY が設定されていれば TMDB API (ja-JP) を最優先使用
+  if (isTmdbConfigured()) {
+    try {
+      const candidates = await searchViaTmdb(category, trimmed);
+      return {
+        candidates,
+        providerLabel: 'TMDB API (ja-JP)',
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'TMDB API からの取得に失敗しました。';
+      return {
+        candidates: [],
+        providerLabel: 'TMDB API (ja-JP)',
+        errorMessage: msg,
+      };
+    }
   }
 
+  // TMDB APIキー未設定時でもエラーにならずインターネット上の実物ポスターと概要を取得
   try {
-    const candidates = await searchViaTmdb(category, trimmed);
+    if (category === 'anime') {
+      const candidates = await searchViaJikanAnime(trimmed);
+      return {
+        candidates,
+        providerLabel: 'Jikan Anime API (実物画像・放映期間)',
+      };
+    }
+    const candidates = await searchViaItunesMediaJp(category, trimmed);
     return {
       candidates,
-      providerLabel: 'TMDB API (ja-JP)',
+      providerLabel: 'iTunes Media API JP (実物ポスター・概要)',
     };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'TMDB API からの取得に失敗しました。';
+    const msg = err instanceof Error ? err.message : '外部メディアAPIからの取得に失敗しました。';
     return {
       candidates: [],
-      providerLabel: 'TMDB API (ja-JP)',
+      providerLabel: '外部メディアAPI',
       errorMessage: msg,
     };
   }
@@ -407,9 +524,7 @@ export async function enrichSelectedCandidate(
         });
         const director = detail.credits?.crew?.find((c) => c.job === 'Director')?.name;
         const company = detail.production_companies?.[0]?.name;
-        const subtitle = director
-          ? `${director} 監督`
-          : company || candidate.subtitle;
+        const subtitle = director ? `${director} 監督` : company || candidate.subtitle;
 
         return {
           ...candidate,
