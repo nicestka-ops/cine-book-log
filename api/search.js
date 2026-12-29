@@ -32,17 +32,62 @@ function stripHtml(text) {
 function truncateCleanly(text, targetLen = 1000) {
   if (!text) return '';
   const cleaned = text.replace(/\n{3,}/g, '\n\n').trim();
-  if (cleaned.length <= targetLen + 120) return cleaned;
-  const slice = cleaned.slice(0, targetLen + 100);
+  if (cleaned.length <= targetLen + 80) return cleaned;
+  const slice = cleaned.slice(0, targetLen + 80);
   const lastPeriod = slice.lastIndexOf('。');
-  if (lastPeriod >= targetLen - 250) {
+  if (lastPeriod >= Math.max(80, targetLen - 220)) {
     return slice.slice(0, lastPeriod + 1);
   }
   return cleaned.slice(0, targetLen).trim() + '…';
 }
 
 /**
- * 日本語Wikipediaの全文テキストから「概要（導入部）」と「あらすじ（ネタバレあり・約1000文字）」を抽出する
+ * 複数シーズン（第1期・第2期、Season 1・2、第1章・第2章など）がある場合に
+ * 片方に文字数が偏らないよう、各パートへ均等に文字数を配分して約1000文字に整形する
+ */
+function balanceMultiSectionText(rawSection, totalTargetLen = 1000) {
+  const normalized = rawSection.replace(/\n{3,}/g, '\n\n').trim();
+  if (!normalized) return '';
+
+  const subHeadingRegex = /^===\s*(.+?)\s*===$/gm;
+  const matches = [...normalized.matchAll(subHeadingRegex)];
+
+  if (matches.length <= 1) {
+    const plain = normalized.replace(/^===\s*(.+?)\s*===$/gm, '【$1】').trim();
+    return truncateCleanly(plain, totalTargetLen);
+  }
+
+  const parts = [];
+  // 先頭見出し前の導入テキストがあれば保持
+  const preamble = normalized.slice(0, matches[0].index).trim();
+  for (let i = 0; i < matches.length; i++) {
+    const headingTitle = matches[i][1].trim();
+    const startIdx = matches[i].index + matches[i][0].length;
+    const endIdx = i + 1 < matches.length ? matches[i + 1].index : normalized.length;
+    const body = normalized.slice(startIdx, endIdx).trim();
+    if (body) {
+      parts.push({ heading: `【${headingTitle}】`, body });
+    }
+  }
+
+  if (parts.length <= 1) {
+    const plain = normalized.replace(/^===\s*(.+?)\s*===$/gm, '【$1】').trim();
+    return truncateCleanly(plain, totalTargetLen);
+  }
+
+  const preambleLen = preamble ? Math.min(preamble.length, 120) : 0;
+  const available = Math.max(400, totalTargetLen - preambleLen);
+  const perPartBudget = Math.max(150, Math.floor(available / parts.length));
+
+  const balanced = parts.map((p) => `${p.heading}\n${truncateCleanly(p.body, perPartBudget)}`);
+  if (preamble) {
+    return `${truncateCleanly(preamble, 120)}\n\n${balanced.join('\n\n')}`;
+  }
+  return balanced.join('\n\n');
+}
+
+/**
+ * 日本語Wikipediaの全文テキストから「概要（導入部）」と「あらすじ（ネタバレあり・均等配分約1000文字）」を抽出する
  */
 function parseJaWikiArticle(fullText) {
   if (!fullText) return { overview: '', synopsis: '' };
@@ -58,19 +103,15 @@ function parseJaWikiArticle(fullText) {
   let synopsis = '';
   if (match) {
     const afterHeading = text.slice(match.index + match[0].length).trim();
-    // 次の同レベル以上の見出し (== ... ==) までを取得
-    const nextMainHeading = afterHeading.search(/^==\s*[^=]+?\s*==$/m);
+    // 次の同レベル見出し (== ... ==、ただし === は除外) までを取得
+    const nextMainHeading = afterHeading.search(/^==(?!=)\s*[^=]+?\s*==(?!=)$/m);
     const rawSection =
       nextMainHeading >= 0 ? afterHeading.slice(0, nextMainHeading) : afterHeading;
-    // サブ見出し行 (=== ... ===) は読みやすいよう残すか整形
-    const cleanedSection = rawSection
-      .replace(/^===\s*(.+?)\s*===$/gm, '【$1】')
-      .trim();
-    synopsis = truncateCleanly(cleanedSection, 1000);
+    synopsis = balanceMultiSectionText(rawSection, 1000);
   }
 
   return {
-    overview: truncateCleanly(overview, 450),
+    overview: truncateCleanly(overview, 400),
     synopsis,
   };
 }

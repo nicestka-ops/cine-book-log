@@ -181,7 +181,7 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
         </div>
 
         {/* 下部：詳細表示 または 編集フォーム */}
-        <div className="p-6 sm:p-8">
+        <div key={isEditing ? 'edit' : 'view'} className="p-6 sm:p-8 animate-tab-enter">
           {!isEditing ? (
             <div className="space-y-6">
               {/* 公開日／放映期間／出版日 */}

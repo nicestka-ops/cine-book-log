@@ -69,7 +69,7 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ records, onSelectRec
         <button
           type="button"
           onClick={() => setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
-          className="self-start md:self-auto inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm font-bold text-slate-800 dark:text-zinc-100 hover:border-amber-500/50 transition shadow-sm cursor-pointer"
+          className="self-start md:self-auto inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-sm font-bold text-slate-800 dark:text-zinc-100 hover:border-amber-500/50 transition-all duration-150 active:scale-95 shadow-sm cursor-pointer"
         >
           <ArrowDownUp className="w-4 h-4 text-amber-500" />
           <span>{sortOrder === 'desc' ? '公開が新しい順' : '公開が古い順'}</span>
@@ -117,7 +117,10 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ records, onSelectRec
           </p>
         </div>
       ) : (
-        <div className="relative pl-5 sm:pl-8 before:content-[''] before:absolute before:top-3 before:bottom-3 before:left-2 sm:before:left-3.5 before:w-0.5 before:bg-gradient-to-b before:from-amber-500 before:via-slate-300 dark:before:via-zinc-700 before:to-transparent space-y-10">
+        <div
+          key={`${selectedCategory}-${sortOrder}`}
+          className="relative pl-5 sm:pl-8 before:content-[''] before:absolute before:top-3 before:bottom-3 before:left-2 sm:before:left-3.5 before:w-0.5 before:bg-gradient-to-b before:from-amber-500 before:via-slate-300 dark:before:via-zinc-700 before:to-transparent space-y-10 animate-tab-enter"
+        >
           {groupedByYear.map((group) => (
             <section key={group.year} className="relative space-y-4">
               <div className="flex items-center gap-3">

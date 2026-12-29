@@ -312,18 +312,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                   <button
                     type="button"
                     onClick={() => onSelectRecord(heroRecord)}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white text-zinc-950 hover:bg-amber-400 font-bold text-sm transition shadow-lg cursor-pointer"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white text-zinc-950 hover:bg-amber-400 font-bold text-sm transition-all duration-150 active:scale-95 shadow-lg cursor-pointer"
                   >
                     <span>作品詳細・あらすじを開く</span>
                     <ChevronRight className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenAddModal(heroRecord.category)}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-sm shadow-lg transition cursor-pointer"
-                  >
-                    <PlusCircle className="w-4 h-4" />
-                    <span>作品を追加する</span>
                   </button>
                 </div>
 
@@ -338,7 +330,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         type="button"
                         onClick={() => setHeroIndex(idx)}
                         title={item.title}
-                        className={`w-9 rounded-lg overflow-hidden transition-all cursor-pointer ${
+                        className={`w-9 rounded-lg overflow-hidden transition-all duration-200 active:scale-90 cursor-pointer ${
                           heroIndex === idx
                             ? 'ring-2 ring-amber-400 scale-110 opacity-100'
                             : 'opacity-55 hover:opacity-90'
@@ -468,6 +460,32 @@ export const HomePage: React.FC<HomePageProps> = ({
               </div>
             );
           })}
+        </div>
+      </section>
+
+      {/* ③ 作品を追加（ランキングや最近見た作品と被らない独立セクション） */}
+      <section aria-label="新しい作品を追加" className="pt-2">
+        <div className="rounded-3xl p-6 sm:p-8 bg-white dark:bg-zinc-900/80 border border-slate-200 dark:border-zinc-800 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-amber-500">
+              <PlusCircle className="w-4 h-4" />
+              <span>ADD NEW ARCHIVE</span>
+            </div>
+            <h3 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">
+              新しい作品を記録する
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-zinc-400">
+              タイトルを検索するだけで、実物ポスター・公開日・概要・ネタバレありあらすじを自動取得して保存します。
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenAddModal('movie')}
+            className="shrink-0 inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-sm shadow-lg shadow-amber-500/20 transition-all duration-150 active:scale-95 cursor-pointer"
+          >
+            <PlusCircle className="w-5 h-5" />
+            <span>作品を追加する</span>
+          </button>
         </div>
       </section>
     </div>

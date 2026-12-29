@@ -378,7 +378,7 @@ export const App: React.FC = () => {
       />
 
       {toastMessage && (
-        <div className="fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 text-sm font-bold shadow-2xl border border-white/10 dark:border-zinc-200">
+        <div className="fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 text-sm font-bold shadow-2xl border border-white/10 dark:border-zinc-200 animate-poster-pop">
           <CheckCircle2 className="w-4 h-4 text-amber-400 dark:text-amber-600 shrink-0" />
           <span>{toastMessage}</span>
         </div>
