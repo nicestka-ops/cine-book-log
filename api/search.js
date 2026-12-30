@@ -1,7 +1,11 @@
+// Lightweight multi-source media search & AI synopsis polisher (0 extra npm deps, 0 KB client overhead)
 const ANILIST_URL = 'https://graphql.anilist.co';
 const WIKIDATA_API_URL = 'https://www.wikidata.org/w/api.php';
 const WIKIDATA_SPARQL_URL = 'https://query.wikidata.org/sparql';
 const JAWIKI_API_URL = 'https://ja.wikipedia.org/w/api.php';
+const ENWIKI_API_URL = 'https://en.wikipedia.org/w/api.php';
+const GOOGLE_BOOKS_URL = 'https://www.googleapis.com/books/v1/volumes';
+const ITUNES_URL = 'https://itunes.apple.com/search';
 
 const COMMON_HEADERS = {
   'User-Agent': 'CineBookLogApp/2.0 (https://cine-book-log.vercel.app)',
@@ -41,10 +45,6 @@ function truncateCleanly(text, targetLen = 1000) {
   return cleaned.slice(0, targetLen).trim() + '…';
 }
 
-/**
- * 複数シーズン（第1期・第2期、第一部・第二部、Season 1・2、第1章・第2章など）がある場合に
- * 片方に文字数が偏らないよう、各パートへ均等に文字数を配分して約1000文字に整形する
- */
 function balanceMultiSectionText(rawSection, totalTargetLen = 1000) {
   const normalized = rawSection
     .replace(/\n{3,}/g, '\n\n')
@@ -52,11 +52,9 @@ function balanceMultiSectionText(rawSection, totalTargetLen = 1000) {
     .trim();
   if (!normalized) return '';
 
-  // 1) Wikipediaの === サブ見出し === で分割
   const subHeadingRegex = /^===\s*(.+?)\s*===$/gm;
   let matches = [...normalized.matchAll(subHeadingRegex)];
 
-  // 2) === が無い場合でも、「第一部...」「第二部...」「第1期...」「第2期...」の単独行見出しを検出
   if (matches.length <= 1) {
     const plainPartRegex =
       /^(?:第[一二三四五六七八九十0-9０-９]+(?:部|期|章|シーズン)|Season\s*\d+|Part\s*\d+)(?:[「『（(].*?[」』）)])?$/gm;
@@ -106,9 +104,6 @@ function balanceMultiSectionText(rawSection, totalTargetLen = 1000) {
   return balanced.join('\n\n');
 }
 
-/**
- * 日本語Wikipediaの全文テキストから「概要（導入部）」と「あらすじ（ネタバレあり・均等配分約1000文字）」を抽出する
- */
 function parseJaWikiArticle(fullText) {
   if (!fullText) return { overview: '', synopsis: '', isDisambiguation: false };
   const text = fullText.trim();
@@ -126,12 +121,10 @@ function parseJaWikiArticle(fullText) {
     return { overview: '', synopsis: '', isDisambiguation: true };
   }
 
-  // あらすじ・ストーリーセクションを探す（部分一致も含む）
   const sectionRegex =
     /^={2,3}\s*[^=\n]*(?:あらすじ|ストーリー|物語|プロット)[^=\n]*\s*={2,3}$/m;
   let match = sectionRegex.exec(text);
 
-  // あらすじ見出しが無い場合は「内容」「概要」などを補助チェック
   if (!match) {
     const fallbackSectionRegex = /^={2,3}\s*(?:内容|作品内容)\s*={2,3}$/m;
     match = fallbackSectionRegex.exec(text);
@@ -187,7 +180,7 @@ function extractDatesFromJaOverview(overview, category) {
   return { releaseDate: '', endDate: '' };
 }
 
-async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 4500) {
+async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 4000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -208,7 +201,7 @@ async function fetchJaWikiArticles(titles) {
     const url =
       `${JAWIKI_API_URL}?action=query&prop=extracts&explaintext=1&redirects=1&format=json&titles=` +
       encodeURIComponent(unique.join('|'));
-    const json = await fetchJsonWithTimeout(url, { headers: COMMON_HEADERS }, 4500);
+    const json = await fetchJsonWithTimeout(url, { headers: COMMON_HEADERS }, 4000);
     const redirects = new Map();
     for (const r of json.query?.redirects || []) {
       redirects.set(r.to, r.from);
@@ -222,9 +215,154 @@ async function fetchJaWikiArticles(titles) {
       }
     }
   } catch {
-    // ignore optional Wikipedia enrichment timeout
+    // ignore
   }
   return map;
+}
+
+/**
+ * 補助ソース1: 英語WikipediaのPlot節（日本語Wikiにない作品のあらすじ補完用）
+ */
+async function fetchEnWikiPlot(title) {
+  try {
+    const searchUrl =
+      `${ENWIKI_API_URL}?action=query&list=search&srsearch=${encodeURIComponent(title)}&srlimit=2&format=json`;
+    const sj = await fetchJsonWithTimeout(searchUrl, { headers: COMMON_HEADERS }, 3000);
+    const firstTitle = sj.query?.search?.[0]?.title;
+    if (!firstTitle) return '';
+
+    const artUrl =
+      `${ENWIKI_API_URL}?action=query&prop=extracts&explaintext=1&redirects=1&format=json&titles=` +
+      encodeURIComponent(firstTitle);
+    const aj = await fetchJsonWithTimeout(artUrl, { headers: COMMON_HEADERS }, 3000);
+    const page = Object.values(aj.query?.pages || {})[0];
+    const text = page?.extract || '';
+    const plotMatch = /^==\s*(?:Plot|Synopsis|Premise|Story)\s*==$/im.exec(text);
+    if (plotMatch) {
+      const after = text.slice(plotMatch.index + plotMatch[0].length).trim();
+      const next = after.search(/^==(?!=)\s*[^=]+?\s*==(?!=)$/m);
+      return (next >= 0 ? after.slice(0, next) : after).slice(0, 2600).trim();
+    }
+    return text.slice(0, 1200).trim();
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * 補助ソース2: Google Books / iTunes JP / AniList から補足テキストを取得
+ */
+async function fetchSecondaryMediaSummary(title, mediaCategory) {
+  const snippets = [];
+
+  if (mediaCategory === 'novel') {
+    try {
+      const gb = await fetchJsonWithTimeout(
+        `${GOOGLE_BOOKS_URL}?q=${encodeURIComponent(title)}&maxResults=2&printType=books`,
+        { headers: COMMON_HEADERS },
+        3000
+      );
+      const desc = gb.items?.[0]?.volumeInfo?.description;
+      if (desc) snippets.push(stripHtml(desc));
+    } catch {
+      // ignore
+    }
+    if (snippets.length === 0) {
+      try {
+        const it = await fetchJsonWithTimeout(
+          `${ITUNES_URL}?term=${encodeURIComponent(title)}&country=jp&media=ebook&limit=2`,
+          { headers: COMMON_HEADERS },
+          3000
+        );
+        const desc = it.results?.[0]?.description;
+        if (desc) snippets.push(stripHtml(desc));
+      } catch {
+        // ignore
+      }
+    }
+  } else if (mediaCategory === 'anime') {
+    try {
+      const gql = `query ($search: String) { Page(page: 1, perPage: 1) { media(search: $search, type: ANIME) { description(asHtml: false) } } }`;
+      const al = await fetchJsonWithTimeout(
+        ANILIST_URL,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ query: gql, variables: { search: title } }),
+        },
+        3000
+      );
+      const desc = al.data?.Page?.media?.[0]?.description;
+      if (desc) snippets.push(stripHtml(desc));
+    } catch {
+      // ignore
+    }
+  }
+
+  return snippets.join('\n').trim();
+}
+
+/**
+ * 軽量サーバー側AI文章整形（環境変数 GEMINI_API_KEY がある場合のみ実行、軽量REST fetch、失敗時は即フォールバック）
+ * - Wikipedia・AniList・Google Books等の複数ソースを統合し、自然な日本語の「概要」と
+ *   「あらすじ（ネタバレあり・1部2部や複数シーズンは均等配分で約1000文字）」に仕上げる。
+ */
+async function polishWithGeminiIfConfigured({ title, mediaCategory, rawSources }) {
+  const apiKey = (process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || '').trim();
+  if (!apiKey) return null;
+
+  const combinedSource = rawSources.filter(Boolean).join('\n\n---\n\n').slice(0, 5500);
+  if (!combinedSource) return null;
+
+  const catLabel =
+    mediaCategory === 'movie'
+      ? '映画'
+      : mediaCategory === 'drama'
+        ? 'ドラマ'
+        : mediaCategory === 'anime'
+          ? 'アニメ'
+          : '小説・書籍';
+
+  const prompt = `あなたは映画・ドラマ・アニメ・書籍アーカイブの編集者です。
+以下の参考情報をもとに、${catLabel}『${title}』について、自然な日本語で以下のJSON形式のみを出力してください（前置き・マークダウン記法不要）。
+
+要件:
+1. "overview": 作品全体の概要（ネタバレなし・120〜250文字程度。ジャンル、制作/著者、基本設定を簡潔にまとめる）
+2. "synopsis": 作品のあらすじ（ネタバレあり・800〜1000文字程度。結末まで含めた物語の流れを自然な文章でまとめる。もし第1部/第2部やSeason 1/Season 2など複数部・複数シーズンに分かれている場合は、特定の部に偏らず各部へ均等な文字数を配分すること。"overview"と同じ文章にしないこと）
+
+参考情報:
+${combinedSource}`;
+
+  try {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const json = await fetchJsonWithTimeout(
+      endpoint,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.3,
+            responseMimeType: 'application/json',
+          },
+        }),
+      },
+      4500
+    );
+
+    const text = json.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const parsed = JSON.parse(text);
+    if (parsed && (parsed.overview || parsed.synopsis)) {
+      return {
+        overview: String(parsed.overview || '').trim(),
+        synopsis: String(parsed.synopsis || '').trim(),
+      };
+    }
+  } catch {
+    // Fallback cleanly to deterministic multi-source extractor
+  }
+  return null;
 }
 
 async function searchAnime(query) {
@@ -472,8 +610,8 @@ const CATEGORY_WIKI_SUFFIXES = {
 };
 
 /**
- * 単一タイトルの日本語Wikipediaから「概要」「あらすじ（ネタバレあり均等配分約1000文字）」を取得
- * 曖昧さ回避ページに当たった場合はカテゴリーに応じた記事（(映画)/(テレビドラマ)/(アニメ)/(小説)）を自動再検索する
+ * 複数ソース（日本語Wikipedia + 英語Wikipedia + GoogleBooks/iTunes/AniList）を統合し、
+ * GEMINI_API_KEY がある場合は生成AIで自然な日本語に整形して「概要」と「あらすじ」を返す
  */
 export async function lookupJaSynopsisByTitle(title, mediaCategory = '') {
   const clean = (title || '').trim();
@@ -485,52 +623,93 @@ export async function lookupJaSynopsisByTitle(title, mediaCategory = '') {
     ...suffixes.filter((s) => s.startsWith('(')).map((s) => `${clean} ${s}`),
   ];
 
+  let jaResult = { overview: '', synopsis: '' };
+
   const batchMap = await fetchJaWikiArticles(candidateTitles);
   const direct = batchMap.get(clean);
   if (direct && !direct.isDisambiguation && direct.synopsis) {
-    return { overview: direct.overview, synopsis: direct.synopsis };
-  }
-
-  for (const t of candidateTitles.slice(1)) {
-    const f = batchMap.get(t);
-    if (f && !f.isDisambiguation && (f.synopsis || f.overview)) {
-      return {
-        overview: f.overview || (direct && direct.overview.length >= 100 ? direct.overview : ''),
-        synopsis: f.synopsis || '',
-      };
-    }
-  }
-
-  if (direct && !direct.isDisambiguation && direct.overview.length >= 120) {
-    return { overview: direct.overview, synopsis: '' };
-  }
-
-  // 直接一致・サフィックス一致がヒットしない場合は Wikipedia 検索APIで最有力記事を取得
-  const searchTerms = mediaCategory
-    ? [`${clean} ${suffixes[1] || ''}`.trim(), clean]
-    : [clean];
-
-  for (const term of searchTerms) {
-    try {
-      const searchUrl =
-        `${JAWIKI_API_URL}?action=query&list=search&srsearch=${encodeURIComponent(term)}&srlimit=4&format=json`;
-      const searchJson = await fetchJsonWithTimeout(searchUrl, { headers: COMMON_HEADERS }, 3500);
-      const titles = (searchJson.query?.search || []).map((s) => s.title).filter(Boolean);
-      if (titles.length > 0) {
-        const m2 = await fetchJaWikiArticles(titles);
-        for (const t of titles) {
-          const item = m2.get(t);
-          if (item && !item.isDisambiguation && (item.synopsis || item.overview)) {
-            return { overview: item.overview, synopsis: item.synopsis };
-          }
-        }
+    jaResult = { overview: direct.overview, synopsis: direct.synopsis };
+  } else {
+    for (const t of candidateTitles.slice(1)) {
+      const f = batchMap.get(t);
+      if (f && !f.isDisambiguation && (f.synopsis || f.overview)) {
+        jaResult = {
+          overview: f.overview || (direct && direct.overview.length >= 100 ? direct.overview : ''),
+          synopsis: f.synopsis || '',
+        };
+        break;
       }
-    } catch {
-      // ignore
+    }
+    if (!jaResult.overview && !jaResult.synopsis && direct && !direct.isDisambiguation && direct.overview.length >= 120) {
+      jaResult = { overview: direct.overview, synopsis: '' };
     }
   }
 
-  return { overview: '', synopsis: '' };
+  // 日本語Wikipediaで見つからなかった場合のみ検索APIで再取得
+  if (!jaResult.synopsis) {
+    const searchTerms = mediaCategory
+      ? [`${clean} ${suffixes[1] || ''}`.trim(), clean]
+      : [clean];
+
+    for (const term of searchTerms) {
+      try {
+        const searchUrl =
+          `${JAWIKI_API_URL}?action=query&list=search&srsearch=${encodeURIComponent(term)}&srlimit=3&format=json`;
+        const searchJson = await fetchJsonWithTimeout(searchUrl, { headers: COMMON_HEADERS }, 3000);
+        const titles = (searchJson.query?.search || []).map((s) => s.title).filter(Boolean);
+        if (titles.length > 0) {
+          const m2 = await fetchJaWikiArticles(titles);
+          for (const t of titles) {
+            const item = m2.get(t);
+            if (item && !item.isDisambiguation && (item.synopsis || item.overview)) {
+              jaResult = {
+                overview: jaResult.overview || item.overview,
+                synopsis: item.synopsis || jaResult.synopsis,
+              };
+              break;
+            }
+          }
+          if (jaResult.synopsis) break;
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  // 他サイト（Google Books / iTunes / AniList / 英語Wikipedia）からの補助情報取得
+  const [secondarySnippet, enPlot] = await Promise.all([
+    !jaResult.overview || !jaResult.synopsis
+      ? fetchSecondaryMediaSummary(clean, mediaCategory)
+      : Promise.resolve(''),
+    !jaResult.synopsis ? fetchEnWikiPlot(clean) : Promise.resolve(''),
+  ]);
+
+  // 生成AI（GEMINI_API_KEY設定時）で複数ソースを自然な日本語の「概要」＆「均等配分あらすじ」に仕上げる
+  const aiPolished = await polishWithGeminiIfConfigured({
+    title: clean,
+    mediaCategory,
+    rawSources: [jaResult.overview, jaResult.synopsis, secondarySnippet, enPlot],
+  });
+
+  if (aiPolished) {
+    return {
+      overview: aiPolished.overview || jaResult.overview || truncateCleanly(secondarySnippet, 300),
+      synopsis: aiPolished.synopsis || jaResult.synopsis || truncateCleanly(enPlot, 1000),
+    };
+  }
+
+  const finalOverview = jaResult.overview || truncateCleanly(secondarySnippet, 320);
+  const finalSynopsis =
+    jaResult.synopsis ||
+    (secondarySnippet && secondarySnippet !== finalOverview
+      ? truncateCleanly(secondarySnippet, 900)
+      : '');
+
+  return {
+    overview: finalOverview,
+    synopsis: finalSynopsis,
+  };
 }
 
 export async function handleMediaSearchRequest(category, query, mediaCategory = '') {
@@ -541,7 +720,7 @@ export async function handleMediaSearchRequest(category, query, mediaCategory = 
 
   if (category === 'synopsis') {
     const res = await lookupJaSynopsisByTitle(trimmed, mediaCategory);
-    return { ...res, candidates: [], providerLabel: 'Wikipedia JP' };
+    return { ...res, candidates: [], providerLabel: 'Multi-Source + AI' };
   }
 
   if (category === 'anime') {
