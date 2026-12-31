@@ -45,6 +45,46 @@ function truncateCleanly(text, targetLen = 1000) {
   return cleaned.slice(0, targetLen).trim() + '…';
 }
 
+/**
+ * テキストが予算文字数を超える場合、冒頭だけで途中切れしないよう
+ * 「冒頭（導入）」と「末尾（結末・展開）」をバランスよく抽出する
+ */
+function summarizeHeadAndTail(text, targetLen = 1000) {
+  if (!text) return '';
+  const cleaned = text.replace(/\n{3,}/g, '\n\n').trim();
+  if (cleaned.length <= targetLen + 60) return cleaned;
+
+  const sentences = cleaned.split(/(?<=。)/).map((s) => s.trim()).filter(Boolean);
+  if (sentences.length <= 2) {
+    return truncateCleanly(cleaned, targetLen);
+  }
+
+  const headBudget = Math.floor(targetLen * 0.56);
+  const tailBudget = targetLen - headBudget - 6;
+
+  let head = '';
+  let headIdx = 0;
+  while (headIdx < sentences.length && (head + sentences[headIdx]).length <= headBudget) {
+    head += sentences[headIdx];
+    headIdx++;
+  }
+  if (!head) {
+    head = truncateCleanly(sentences[0], headBudget);
+    headIdx = 1;
+  }
+
+  let tail = '';
+  let tailIdx = sentences.length - 1;
+  while (tailIdx >= headIdx && (sentences[tailIdx] + tail).length <= tailBudget) {
+    tail = sentences[tailIdx] + tail;
+    tailIdx--;
+  }
+
+  if (!tail) return head;
+  if (tailIdx < headIdx) return `${head}${tail}`;
+  return `${head}\n……${tail}`;
+}
+
 function balanceMultiSectionText(rawSection, totalTargetLen = 1000) {
   const normalized = rawSection
     .replace(/\n{3,}/g, '\n\n')
@@ -70,7 +110,7 @@ function balanceMultiSectionText(rawSection, totalTargetLen = 1000) {
 
   if (matches.length <= 1) {
     const plain = normalized.replace(/^===\s*(.+?)\s*===$/gm, '【$1】').trim();
-    return truncateCleanly(plain, totalTargetLen);
+    return summarizeHeadAndTail(plain, totalTargetLen);
   }
 
   const parts = [];
@@ -90,14 +130,14 @@ function balanceMultiSectionText(rawSection, totalTargetLen = 1000) {
 
   if (parts.length <= 1) {
     const plain = normalized.replace(/^===\s*(.+?)\s*===$/gm, '【$1】').trim();
-    return truncateCleanly(plain, totalTargetLen);
+    return summarizeHeadAndTail(plain, totalTargetLen);
   }
 
   const preambleLen = preamble ? Math.min(preamble.length, 100) : 0;
   const available = Math.max(300, totalTargetLen - preambleLen);
   const perPartBudget = Math.max(60, Math.floor(available / parts.length));
 
-  const balanced = parts.map((p) => `${p.heading}\n${truncateCleanly(p.body, perPartBudget)}`);
+  const balanced = parts.map((p) => `${p.heading}\n${summarizeHeadAndTail(p.body, perPartBudget)}`);
   if (preamble) {
     return `${truncateCleanly(preamble, 100)}\n\n${balanced.join('\n\n')}`;
   }
@@ -131,17 +171,19 @@ function parseJaWikiArticle(fullText) {
   }
 
   let synopsis = '';
+  let rawSynopsisSection = '';
   if (match) {
     const afterHeading = text.slice(match.index + match[0].length).trim();
     const nextMainHeading = afterHeading.search(/^==(?!=)\s*[^=]+?\s*==(?!=)$/m);
-    const rawSection =
-      nextMainHeading >= 0 ? afterHeading.slice(0, nextMainHeading) : afterHeading;
-    synopsis = balanceMultiSectionText(rawSection, 1000);
+    rawSynopsisSection =
+      nextMainHeading >= 0 ? afterHeading.slice(0, nextMainHeading).trim() : afterHeading.trim();
+    synopsis = balanceMultiSectionText(rawSynopsisSection, 1000);
   }
 
   return {
     overview: truncateCleanly(overview, 400),
     synopsis,
+    rawSynopsisSection: rawSynopsisSection.slice(0, 9000),
     isDisambiguation: false,
   };
 }
@@ -311,7 +353,7 @@ async function polishWithGeminiIfConfigured({ title, mediaCategory, rawSources }
   const apiKey = (process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || '').trim();
   if (!apiKey) return null;
 
-  const combinedSource = rawSources.filter(Boolean).join('\n\n---\n\n').slice(0, 5500);
+  const combinedSource = rawSources.filter(Boolean).join('\n\n---\n\n').slice(0, 12000);
   if (!combinedSource) return null;
 
   const catLabel =
@@ -623,12 +665,16 @@ export async function lookupJaSynopsisByTitle(title, mediaCategory = '') {
     ...suffixes.filter((s) => s.startsWith('(')).map((s) => `${clean} ${s}`),
   ];
 
-  let jaResult = { overview: '', synopsis: '' };
+  let jaResult = { overview: '', synopsis: '', rawSynopsisSection: '' };
 
   const batchMap = await fetchJaWikiArticles(candidateTitles);
   const direct = batchMap.get(clean);
   if (direct && !direct.isDisambiguation && direct.synopsis) {
-    jaResult = { overview: direct.overview, synopsis: direct.synopsis };
+    jaResult = {
+      overview: direct.overview,
+      synopsis: direct.synopsis,
+      rawSynopsisSection: direct.rawSynopsisSection || '',
+    };
   } else {
     for (const t of candidateTitles.slice(1)) {
       const f = batchMap.get(t);
@@ -636,12 +682,13 @@ export async function lookupJaSynopsisByTitle(title, mediaCategory = '') {
         jaResult = {
           overview: f.overview || (direct && direct.overview.length >= 100 ? direct.overview : ''),
           synopsis: f.synopsis || '',
+          rawSynopsisSection: f.rawSynopsisSection || '',
         };
         break;
       }
     }
     if (!jaResult.overview && !jaResult.synopsis && direct && !direct.isDisambiguation && direct.overview.length >= 120) {
-      jaResult = { overview: direct.overview, synopsis: '' };
+      jaResult = { overview: direct.overview, synopsis: '', rawSynopsisSection: '' };
     }
   }
 
@@ -665,6 +712,7 @@ export async function lookupJaSynopsisByTitle(title, mediaCategory = '') {
               jaResult = {
                 overview: jaResult.overview || item.overview,
                 synopsis: item.synopsis || jaResult.synopsis,
+                rawSynopsisSection: item.rawSynopsisSection || jaResult.rawSynopsisSection,
               };
               break;
             }
@@ -685,11 +733,11 @@ export async function lookupJaSynopsisByTitle(title, mediaCategory = '') {
     !jaResult.synopsis ? fetchEnWikiPlot(clean) : Promise.resolve(''),
   ]);
 
-  // 生成AI（GEMINI_API_KEY設定時）で複数ソースを自然な日本語の「概要」＆「均等配分あらすじ」に仕上げる
+  // 生成AI（GEMINI_API_KEY設定時）で全文ソースから自然な日本語の「概要」＆「均等配分あらすじ」に仕上げる
   const aiPolished = await polishWithGeminiIfConfigured({
     title: clean,
     mediaCategory,
-    rawSources: [jaResult.overview, jaResult.synopsis, secondarySnippet, enPlot],
+    rawSources: [jaResult.overview, jaResult.rawSynopsisSection || jaResult.synopsis, secondarySnippet, enPlot],
   });
 
   if (aiPolished) {
