@@ -144,8 +144,60 @@ function balanceMultiSectionText(rawSection, totalTargetLen = 1000) {
   return balanced.join('\n\n');
 }
 
+function normalizeTitleForMatch(str) {
+  return (str || '')
+    .replace(/\s*[\(（][^\)）]*[\)）]\s*$/g, '')
+    .replace(/[Ａ-Ｚａ-ｚ０-９]/g, (s) => String.fromCharCode(s.charCodeAt(0) - 0xfee0))
+    .toLowerCase()
+    .replace(/[\s・:：\-－―ー!！?？'"「」『』.,、。/／]+/g, '');
+}
+
+function isRelevantWikiTitle(wikiTitle, queryTitle) {
+  const w = normalizeTitleForMatch(wikiTitle);
+  const q = normalizeTitleForMatch(queryTitle);
+  if (!w || !q) return false;
+  if (w === q || w.includes(q) || q.includes(w)) return true;
+
+  // トークン単位での一致チェック（例: "Vivant 25" vs "VIVANT"）
+  const qTokens = (queryTitle || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9faf]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter((t) => t.length >= 2 && !/^\d+$/.test(t));
+  if (qTokens.length === 0) return false;
+  return qTokens.some((t) => w.includes(t));
+}
+
+function isPersonOrNonMediaWiki(overview) {
+  if (!overview) return false;
+  const firstSentence = overview.split('。')[0] || overview.slice(0, 180);
+  const hasMediaWord =
+    /(?:映画|テレビドラマ|ドラマ|アニメ|小説|漫画|ライトノベル|作品|連載|放送|公開|出版|シリーズ)/.test(
+      firstSentence
+    );
+  if (hasMediaWord) return false;
+
+  const isPerson =
+    /は、(?:日本の|アメリカの|イギリスの|フランスの|韓国の|中国の)?(?:女優|俳優|男性俳優|女性俳優|タレント|声優|歌手|アイドル|お笑い芸人|お笑いタレント|芸人|漫画家|小説家|作家|ライトノベル作家|映画監督|演出家|脚本家|写真家|ファッションモデル|モデル|ミュージシャン|アーティスト|アナウンサー|実業家|政治家|プロデューサー|YouTuber|スポーツ選手|野球選手|サッカー選手)/.test(
+      firstSentence
+    ) ||
+    /(?:日本の?(?:女優|俳優|タレント|声優|歌手|漫画家|小説家|映画監督|脚本家|写真家|お笑いコンビ))/.test(
+      firstSentence
+    );
+  return isPerson;
+}
+
+function extractBaseTitle(title) {
+  const stripped = (title || '')
+    .replace(/\s*[\(（]\d{4}[\)）]\s*$/g, '')
+    .replace(/\s+\d{1,4}\s*$/g, '')
+    .trim();
+  return stripped && stripped !== title.trim() ? stripped : '';
+}
+
 function parseJaWikiArticle(fullText) {
-  if (!fullText) return { overview: '', synopsis: '', isDisambiguation: false };
+  if (!fullText) return { overview: '', synopsis: '', isDisambiguation: false, isPerson: false };
   const text = fullText.trim();
   const firstHeadingIdx = text.search(/^==\s*[^=]+?\s*==$/m);
   const overview = (firstHeadingIdx >= 0 ? text.slice(0, firstHeadingIdx) : text).trim();
@@ -158,8 +210,10 @@ function parseJaWikiArticle(fullText) {
       text.includes('{{aimai}}'));
 
   if (isDisambiguation) {
-    return { overview: '', synopsis: '', isDisambiguation: true };
+    return { overview: '', synopsis: '', isDisambiguation: true, isPerson: false };
   }
+
+  const isPerson = isPersonOrNonMediaWiki(overview);
 
   const sectionRegex =
     /^={2,3}\s*[^=\n]*(?:あらすじ|ストーリー|物語|プロット)[^=\n]*\s*={2,3}$/m;
@@ -185,6 +239,7 @@ function parseJaWikiArticle(fullText) {
     synopsis,
     rawSynopsisSection: rawSynopsisSection.slice(0, 9000),
     isDisambiguation: false,
+    isPerson,
   };
 }
 
@@ -660,16 +715,20 @@ export async function lookupJaSynopsisByTitle(title, mediaCategory = '') {
   if (!clean) return { overview: '', synopsis: '' };
 
   const suffixes = CATEGORY_WIKI_SUFFIXES[mediaCategory] || ['(映画)', '(アニメ)', '(小説)', '(漫画)'];
+  const baseTitle = extractBaseTitle(clean);
   const candidateTitles = [
     clean,
     ...suffixes.filter((s) => s.startsWith('(')).map((s) => `${clean} ${s}`),
+    ...(baseTitle
+      ? [baseTitle, ...suffixes.filter((s) => s.startsWith('(')).map((s) => `${baseTitle} ${s}`)]
+      : []),
   ];
 
   let jaResult = { overview: '', synopsis: '', rawSynopsisSection: '' };
 
   const batchMap = await fetchJaWikiArticles(candidateTitles);
   const direct = batchMap.get(clean);
-  if (direct && !direct.isDisambiguation && direct.synopsis) {
+  if (direct && !direct.isDisambiguation && !direct.isPerson && direct.synopsis) {
     jaResult = {
       overview: direct.overview,
       synopsis: direct.synopsis,
@@ -678,37 +737,43 @@ export async function lookupJaSynopsisByTitle(title, mediaCategory = '') {
   } else {
     for (const t of candidateTitles.slice(1)) {
       const f = batchMap.get(t);
-      if (f && !f.isDisambiguation && (f.synopsis || f.overview)) {
+      if (f && !f.isDisambiguation && !f.isPerson && (f.synopsis || f.overview)) {
         jaResult = {
-          overview: f.overview || (direct && direct.overview.length >= 100 ? direct.overview : ''),
+          overview: f.overview || (direct && !direct.isPerson && direct.overview.length >= 100 ? direct.overview : ''),
           synopsis: f.synopsis || '',
           rawSynopsisSection: f.rawSynopsisSection || '',
         };
         break;
       }
     }
-    if (!jaResult.overview && !jaResult.synopsis && direct && !direct.isDisambiguation && direct.overview.length >= 120) {
+    if (!jaResult.overview && !jaResult.synopsis && direct && !direct.isDisambiguation && !direct.isPerson && direct.overview.length >= 120) {
       jaResult = { overview: direct.overview, synopsis: '', rawSynopsisSection: '' };
     }
   }
 
-  // 日本語Wikipediaで見つからなかった場合のみ検索APIで再取得
+  // 日本語Wikipediaで見つからなかった場合のみ検索APIで再取得（人物記事・無関係タイトルを厳格に除外）
   if (!jaResult.synopsis) {
-    const searchTerms = mediaCategory
-      ? [`${clean} ${suffixes[1] || ''}`.trim(), clean]
-      : [clean];
+    const searchTerms = [];
+    if (mediaCategory) searchTerms.push(`${clean} ${suffixes[1] || ''}`.trim());
+    searchTerms.push(clean);
+    if (baseTitle) {
+      if (mediaCategory) searchTerms.push(`${baseTitle} ${suffixes[1] || ''}`.trim());
+      searchTerms.push(baseTitle);
+    }
 
     for (const term of searchTerms) {
       try {
         const searchUrl =
-          `${JAWIKI_API_URL}?action=query&list=search&srsearch=${encodeURIComponent(term)}&srlimit=3&format=json`;
+          `${JAWIKI_API_URL}?action=query&list=search&srsearch=${encodeURIComponent(term)}&srlimit=6&format=json`;
         const searchJson = await fetchJsonWithTimeout(searchUrl, { headers: COMMON_HEADERS }, 3000);
-        const titles = (searchJson.query?.search || []).map((s) => s.title).filter(Boolean);
+        const titles = (searchJson.query?.search || [])
+          .map((s) => s.title)
+          .filter((t) => Boolean(t) && isRelevantWikiTitle(t, baseTitle || clean));
         if (titles.length > 0) {
           const m2 = await fetchJaWikiArticles(titles);
           for (const t of titles) {
             const item = m2.get(t);
-            if (item && !item.isDisambiguation && (item.synopsis || item.overview)) {
+            if (item && !item.isDisambiguation && !item.isPerson && (item.synopsis || item.overview)) {
               jaResult = {
                 overview: jaResult.overview || item.overview,
                 synopsis: item.synopsis || jaResult.synopsis,
