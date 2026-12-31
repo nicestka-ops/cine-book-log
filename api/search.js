@@ -178,23 +178,52 @@ function isPersonOrNonMediaWiki(overview) {
     );
   if (hasMediaWord) return false;
 
-  const isPerson =
-    /は、(?:日本の|アメリカの|イギリスの|フランスの|韓国の|中国の)?(?:女優|俳優|男性俳優|女性俳優|タレント|声優|歌手|アイドル|お笑い芸人|お笑いタレント|芸人|漫画家|小説家|作家|ライトノベル作家|映画監督|演出家|脚本家|写真家|ファッションモデル|モデル|ミュージシャン|アーティスト|アナウンサー|実業家|政治家|プロデューサー|YouTuber|スポーツ選手|野球選手|サッカー選手)/.test(
+  const isNonMedia =
+    /は、.{0,28}?(?:女優|俳優|男性俳優|女性俳優|タレント|声優|歌手|アイドル|お笑い芸人|お笑いタレント|芸人|漫画家|小説家|作家|ライトノベル作家|映画監督|演出家|脚本家|写真家|ファッションモデル|モデル|ミュージシャン|アーティスト|アナウンサー|実業家|起業家|創業者|共同創業者|発明家|科学者|学者|研究者|政治家|プロデューサー|YouTuber|スポーツ選手|野球選手|サッカー選手|企業|株式会社|自治体|大学|駅)/.test(
       firstSentence
     ) ||
-    /(?:日本の?(?:女優|俳優|タレント|声優|歌手|漫画家|小説家|映画監督|脚本家|写真家|お笑いコンビ))/.test(
+    /(?:日本の?(?:女優|俳優|タレント|声優|歌手|漫画家|小説家|映画監督|脚本家|写真家|お笑いコンビ|企業|市|町|村)|の(?:シングル|アルバム|楽曲))/.test(
       firstSentence
     );
-  return isPerson;
+  return isNonMedia;
 }
 
 function extractBaseTitle(title) {
-  const stripped = (title || '')
+  const cleaned = (title || '').trim();
+  const stripped = cleaned
     .replace(/\s*[\(（]\d{4}[\)）]\s*$/g, '')
     .replace(/\s+\d{1,4}\s*$/g, '')
+    .replace(/\s*[:：\-－―〜]\s*[^:：\-－―〜]{2,}$/g, '')
     .trim();
-  return stripped && stripped !== title.trim() ? stripped : '';
+  return stripped && stripped !== cleaned && stripped.length >= 2 ? stripped : '';
 }
+
+const CATEGORY_SECTION_CONFIG = {
+  movie: {
+    mainHeading: /^==\s*(?:映画|劇場版|実写映画|アニメ映画|劇場アニメ)(?:\s*[（(][^）)]*[）)])?\s*==$/m,
+    subSynopsis: /^={2,4}\s*(?:あらすじ|ストーリー|物語|プロット)\s*[（(](?:映画版|劇場版|映画)[）)]\s*={2,4}$/m,
+    overviewKeywords: /(?:日本の)?(?:映画|劇場版|アニメーション映画|公開)/,
+    bracketTag: /\((?:映画|劇場版)\)/,
+  },
+  drama: {
+    mainHeading: /^==\s*(?:テレビドラマ|実写ドラマ|ドラマ)(?:\s*[（(][^）)]*[）)])?\s*==$/m,
+    subSynopsis: /^={2,4}\s*(?:あらすじ|ストーリー|物語|プロット)\s*[（(](?:テレビドラマ|ドラマ版|ドラマ)[）)]\s*={2,4}$/m,
+    overviewKeywords: /(?:テレビドラマ|ドラマ|放送)/,
+    bracketTag: /\((?:テレビドラマ|ドラマ)\)/,
+  },
+  anime: {
+    mainHeading: /^==\s*(?:テレビアニメ|アニメ|Webアニメ|OVA)(?:\s*[（(][^）)]*[）)])?\s*==$/m,
+    subSynopsis: /^={2,4}\s*(?:あらすじ|ストーリー|物語|プロット)\s*[（(](?:テレビアニメ|アニメ版|アニメ)[）)]\s*={2,4}$/m,
+    overviewKeywords: /(?:テレビアニメ|アニメ|アニメーション|放送)/,
+    bracketTag: /\((?:アニメ|テレビアニメ)\)/,
+  },
+  novel: {
+    mainHeading: /^==\s*(?:小説|小説版|ノベライズ)(?:\s*[（(][^）)]*[）)])?\s*==$/m,
+    subSynopsis: /^={2,4}\s*(?:あらすじ|ストーリー|物語|プロット)\s*[（(](?:小説版|小説)[）)]\s*={2,4}$/m,
+    overviewKeywords: /(?:日本の)?(?:小説|ライトノベル|漫画|出版|連載|刊行)/,
+    bracketTag: /\((?:小説|ライトノベル|漫画)\)/,
+  },
+};
 
 function parseJaWikiArticle(fullText, mediaCategory = '') {
   if (!fullText) return { overview: '', synopsis: '', isDisambiguation: false, isPerson: false };
@@ -214,45 +243,44 @@ function parseJaWikiArticle(fullText, mediaCategory = '') {
   }
 
   const isPerson = isPersonOrNonMediaWiki(overview);
+  const catCfg = CATEGORY_SECTION_CONFIG[mediaCategory];
 
-  let movieSectionText = '';
-  if (mediaCategory === 'movie') {
-    const movieMainMatch = /^==\s*(?:映画|劇場版|実写映画|アニメ映画|劇場アニメ)(?:\s*[（(][^）)]*[）)])?\s*==$/m.exec(
-      text
-    );
-    if (movieMainMatch) {
-      const afterMovieHeading = text.slice(movieMainMatch.index + movieMainMatch[0].length).trim();
-      const nextMainHeading = afterMovieHeading.search(/^==(?!=)\s*[^=]+?\s*==(?!=)$/m);
-      movieSectionText =
+  let categorySectionText = '';
+  if (catCfg) {
+    const catMainMatch = catCfg.mainHeading.exec(text);
+    if (catMainMatch) {
+      const afterCatHeading = text.slice(catMainMatch.index + catMainMatch[0].length).trim();
+      const nextMainHeading = afterCatHeading.search(/^==(?!=)\s*[^=]+?\s*==(?!=)$/m);
+      categorySectionText =
         nextMainHeading >= 0
-          ? afterMovieHeading.slice(0, nextMainHeading).trim()
-          : afterMovieHeading.trim();
+          ? afterCatHeading.slice(0, nextMainHeading).trim()
+          : afterCatHeading.trim();
 
-      // 記事の冒頭がドラマ・漫画・小説等で、かつ映画セクション内に導入文がある場合のみ映画版概要を優先
-      const firstSubInMovie = movieSectionText.search(/^===\s*[^=]+?\s*===$/m);
-      const movieIntro = (
-        firstSubInMovie >= 0 ? movieSectionText.slice(0, firstSubInMovie) : movieSectionText
+      const firstSubInCat = categorySectionText.search(/^===\s*[^=]+?\s*===$/m);
+      const catIntro = (
+        firstSubInCat >= 0 ? categorySectionText.slice(0, firstSubInCat) : categorySectionText
       ).trim();
-      if (movieIntro.length >= 30) {
-        overview = movieIntro;
+
+      // 記事冒頭が別メディア（例: ドラマや原作漫画）で、対象カテゴリー専用セクションに十分な概要がある場合のみ上書き
+      const introFirstSentence = overview.split('。')[0] || '';
+      const alreadyMatchesCategory = catCfg.overviewKeywords.test(introFirstSentence);
+      if (catIntro.length >= 30 && (!alreadyMatchesCategory || mediaCategory === 'movie')) {
+        overview = catIntro;
       }
     }
   }
 
   let match = null;
   let searchBaseText = text;
-  if (mediaCategory === 'movie') {
-    // 映画版専用のあらすじ節を最優先（例: === あらすじ（映画版） ===、映画節配下の === あらすじ ===）
-    const movieSynopsisRegex =
-      /^={2,4}\s*(?:あらすじ|ストーリー|物語|プロット)\s*[（(](?:映画版|劇場版|映画)[）)]\s*={2,4}$/m;
-    match = movieSynopsisRegex.exec(text);
-    if (!match && movieSectionText) {
-      const inMovieSectionRegex =
+  if (catCfg) {
+    match = catCfg.subSynopsis.exec(text);
+    if (!match && categorySectionText) {
+      const inCatSectionRegex =
         /^={3,4}\s*[^=\n]*(?:あらすじ|ストーリー|物語|プロット)[^=\n]*\s*={3,4}$/m;
-      const subMatch = inMovieSectionRegex.exec(movieSectionText);
+      const subMatch = inCatSectionRegex.exec(categorySectionText);
       if (subMatch) {
         match = subMatch;
-        searchBaseText = movieSectionText;
+        searchBaseText = categorySectionText;
       }
     }
   }
@@ -754,6 +782,32 @@ const CATEGORY_WIKI_SUFFIXES = {
   novel: ['(小説)', '(漫画)', '小説'],
 };
 
+function scoreWikiCandidate(wikiTitle, item, clean, baseTitle, mediaCategory) {
+  if (!item || item.isDisambiguation || item.isPerson || (!item.synopsis && !item.overview)) {
+    return -1000;
+  }
+  let score = 0;
+  const normWiki = normalizeTitleForMatch(wikiTitle);
+  const normClean = normalizeTitleForMatch(clean);
+  const normBase = normalizeTitleForMatch(baseTitle);
+
+  if (normWiki && normWiki === normClean) score += 100;
+  else if (normBase && normWiki === normBase) score += 65;
+  else if (normWiki && normClean && (normWiki.includes(normClean) || normClean.includes(normWiki))) {
+    score += 40;
+  }
+
+  const catCfg = CATEGORY_SECTION_CONFIG[mediaCategory];
+  if (catCfg) {
+    if (catCfg.bracketTag.test(wikiTitle)) score += 80;
+    if (catCfg.overviewKeywords.test(item.overview || '')) score += 30;
+  }
+
+  if (item.synopsis) score += 25;
+  if ((item.overview || '').length >= 80) score += 10;
+  return score;
+}
+
 /**
  * 複数ソース（日本語Wikipedia + 英語Wikipedia + GoogleBooks/iTunes/AniList）を統合し、
  * GEMINI_API_KEY がある場合は生成AIで自然な日本語に整形して「概要」と「あらすじ」を返す
@@ -775,31 +829,21 @@ export async function lookupJaSynopsisByTitle(title, mediaCategory = '') {
   let jaResult = { overview: '', synopsis: '', rawSynopsisSection: '' };
 
   const batchMap = await fetchJaWikiArticles(candidateTitles, mediaCategory);
-  const direct = batchMap.get(clean);
-  if (direct && !direct.isDisambiguation && !direct.isPerson && direct.synopsis) {
-    jaResult = {
-      overview: direct.overview,
-      synopsis: direct.synopsis,
-      rawSynopsisSection: direct.rawSynopsisSection || '',
-    };
-  } else {
-    for (const t of candidateTitles.slice(1)) {
-      const f = batchMap.get(t);
-      if (f && !f.isDisambiguation && !f.isPerson && (f.synopsis || f.overview)) {
-        jaResult = {
-          overview: f.overview || (direct && !direct.isPerson && direct.overview.length >= 100 ? direct.overview : ''),
-          synopsis: f.synopsis || '',
-          rawSynopsisSection: f.rawSynopsisSection || '',
-        };
-        break;
-      }
-    }
-    if (!jaResult.overview && !jaResult.synopsis && direct && !direct.isDisambiguation && !direct.isPerson && direct.overview.length >= 120) {
-      jaResult = { overview: direct.overview, synopsis: '', rawSynopsisSection: '' };
+  let bestScore = -1;
+  for (const t of candidateTitles) {
+    const item = batchMap.get(t);
+    const sc = scoreWikiCandidate(t, item, clean, baseTitle, mediaCategory);
+    if (sc > bestScore) {
+      bestScore = sc;
+      jaResult = {
+        overview: item.overview || '',
+        synopsis: item.synopsis || '',
+        rawSynopsisSection: item.rawSynopsisSection || '',
+      };
     }
   }
 
-  // 日本語Wikipediaで見つからなかった場合のみ検索APIで再取得（人物記事・無関係タイトルを厳格に除外）
+  // 日本語Wikipediaで見つからなかった場合のみ検索APIで再取得（人物記事・無関係タイトルを厳格に除外しスコアリングで選定）
   if (!jaResult.synopsis) {
     const searchTerms = [];
     if (mediaCategory) searchTerms.push(`${clean} ${suffixes[1] || ''}`.trim());
@@ -819,16 +863,22 @@ export async function lookupJaSynopsisByTitle(title, mediaCategory = '') {
           .filter((t) => Boolean(t) && isRelevantWikiTitle(t, baseTitle || clean));
         if (titles.length > 0) {
           const m2 = await fetchJaWikiArticles(titles, mediaCategory);
+          let bestSearchScore = -1;
+          let bestSearchItem = null;
           for (const t of titles) {
             const item = m2.get(t);
-            if (item && !item.isDisambiguation && !item.isPerson && (item.synopsis || item.overview)) {
-              jaResult = {
-                overview: jaResult.overview || item.overview,
-                synopsis: item.synopsis || jaResult.synopsis,
-                rawSynopsisSection: item.rawSynopsisSection || jaResult.rawSynopsisSection,
-              };
-              break;
+            const sc = scoreWikiCandidate(t, item, clean, baseTitle, mediaCategory);
+            if (sc > bestSearchScore) {
+              bestSearchScore = sc;
+              bestSearchItem = item;
             }
+          }
+          if (bestSearchItem) {
+            jaResult = {
+              overview: jaResult.overview || bestSearchItem.overview,
+              synopsis: bestSearchItem.synopsis || jaResult.synopsis,
+              rawSynopsisSection: bestSearchItem.rawSynopsisSection || jaResult.rawSynopsisSection,
+            };
           }
           if (jaResult.synopsis) break;
         }
