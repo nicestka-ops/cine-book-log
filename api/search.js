@@ -196,11 +196,11 @@ function extractBaseTitle(title) {
   return stripped && stripped !== title.trim() ? stripped : '';
 }
 
-function parseJaWikiArticle(fullText) {
+function parseJaWikiArticle(fullText, mediaCategory = '') {
   if (!fullText) return { overview: '', synopsis: '', isDisambiguation: false, isPerson: false };
   const text = fullText.trim();
   const firstHeadingIdx = text.search(/^==\s*[^=]+?\s*==$/m);
-  const overview = (firstHeadingIdx >= 0 ? text.slice(0, firstHeadingIdx) : text).trim();
+  let overview = (firstHeadingIdx >= 0 ? text.slice(0, firstHeadingIdx) : text).trim();
 
   const isDisambiguation =
     overview.length < 140 &&
@@ -215,9 +215,53 @@ function parseJaWikiArticle(fullText) {
 
   const isPerson = isPersonOrNonMediaWiki(overview);
 
-  const sectionRegex =
-    /^={2,3}\s*[^=\n]*(?:あらすじ|ストーリー|物語|プロット)[^=\n]*\s*={2,3}$/m;
-  let match = sectionRegex.exec(text);
+  let movieSectionText = '';
+  if (mediaCategory === 'movie') {
+    const movieMainMatch = /^==\s*(?:映画|劇場版|実写映画|アニメ映画|劇場アニメ)(?:\s*[（(][^）)]*[）)])?\s*==$/m.exec(
+      text
+    );
+    if (movieMainMatch) {
+      const afterMovieHeading = text.slice(movieMainMatch.index + movieMainMatch[0].length).trim();
+      const nextMainHeading = afterMovieHeading.search(/^==(?!=)\s*[^=]+?\s*==(?!=)$/m);
+      movieSectionText =
+        nextMainHeading >= 0
+          ? afterMovieHeading.slice(0, nextMainHeading).trim()
+          : afterMovieHeading.trim();
+
+      // 記事の冒頭がドラマ・漫画・小説等で、かつ映画セクション内に導入文がある場合のみ映画版概要を優先
+      const firstSubInMovie = movieSectionText.search(/^===\s*[^=]+?\s*===$/m);
+      const movieIntro = (
+        firstSubInMovie >= 0 ? movieSectionText.slice(0, firstSubInMovie) : movieSectionText
+      ).trim();
+      if (movieIntro.length >= 30) {
+        overview = movieIntro;
+      }
+    }
+  }
+
+  let match = null;
+  let searchBaseText = text;
+  if (mediaCategory === 'movie') {
+    // 映画版専用のあらすじ節を最優先（例: === あらすじ（映画版） ===、映画節配下の === あらすじ ===）
+    const movieSynopsisRegex =
+      /^={2,4}\s*(?:あらすじ|ストーリー|物語|プロット)\s*[（(](?:映画版|劇場版|映画)[）)]\s*={2,4}$/m;
+    match = movieSynopsisRegex.exec(text);
+    if (!match && movieSectionText) {
+      const inMovieSectionRegex =
+        /^={3,4}\s*[^=\n]*(?:あらすじ|ストーリー|物語|プロット)[^=\n]*\s*={3,4}$/m;
+      const subMatch = inMovieSectionRegex.exec(movieSectionText);
+      if (subMatch) {
+        match = subMatch;
+        searchBaseText = movieSectionText;
+      }
+    }
+  }
+
+  if (!match) {
+    const sectionRegex =
+      /^={2,3}\s*[^=\n]*(?:あらすじ|ストーリー|物語|プロット)[^=\n]*\s*={2,3}$/m;
+    match = sectionRegex.exec(text);
+  }
 
   if (!match) {
     const fallbackSectionRegex = /^={2,3}\s*(?:内容|作品内容)\s*={2,3}$/m;
@@ -227,10 +271,14 @@ function parseJaWikiArticle(fullText) {
   let synopsis = '';
   let rawSynopsisSection = '';
   if (match) {
-    const afterHeading = text.slice(match.index + match[0].length).trim();
-    const nextMainHeading = afterHeading.search(/^==(?!=)\s*[^=]+?\s*==(?!=)$/m);
+    const afterHeading = searchBaseText.slice(match.index + match[0].length).trim();
+    const isSubHeading = /^===/.test(match[0]);
+    const nextHeadingPattern = isSubHeading
+      ? /^={2,3}(?!=)\s*[^=]+?\s*={2,3}(?!=)$/m
+      : /^==(?!=)\s*[^=]+?\s*==(?!=)$/m;
+    const nextHeading = afterHeading.search(nextHeadingPattern);
     rawSynopsisSection =
-      nextMainHeading >= 0 ? afterHeading.slice(0, nextMainHeading).trim() : afterHeading.trim();
+      nextHeading >= 0 ? afterHeading.slice(0, nextHeading).trim() : afterHeading.trim();
     synopsis = balanceMultiSectionText(rawSynopsisSection, 1000);
   }
 
@@ -289,7 +337,7 @@ async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 4000) {
   }
 }
 
-async function fetchJaWikiArticles(titles) {
+async function fetchJaWikiArticles(titles, mediaCategory = '') {
   const unique = [...new Set(titles.filter(Boolean))].slice(0, 12);
   const map = new Map();
   if (unique.length === 0) return map;
@@ -305,7 +353,7 @@ async function fetchJaWikiArticles(titles) {
     }
     for (const page of Object.values(json.query?.pages || {})) {
       if (page.title && page.extract) {
-        const parsed = parseJaWikiArticle(page.extract);
+        const parsed = parseJaWikiArticle(page.extract, mediaCategory);
         map.set(page.title, parsed);
         const origFrom = redirects.get(page.title);
         if (origFrom) map.set(origFrom, parsed);
@@ -496,7 +544,7 @@ async function searchAnime(query) {
 
   const mediaList = json.data?.Page?.media || [];
   const nativeTitles = mediaList.map((m) => m.title?.native).filter(Boolean);
-  const wikiMap = await fetchJaWikiArticles(nativeTitles);
+  const wikiMap = await fetchJaWikiArticles(nativeTitles, 'anime');
 
   return mediaList.map((m) => {
     const nativeTitle = m.title?.native || m.title?.romaji || m.title?.english || '無題';
@@ -659,7 +707,7 @@ async function searchMovieOrDrama(category, query) {
   }
 
   const wikiTitles = [...wdMap.values()].map((v) => v.jawikiTitle).filter(Boolean);
-  const wikiArticleMap = await fetchJaWikiArticles(wikiTitles);
+  const wikiArticleMap = await fetchJaWikiArticles(wikiTitles, category);
 
   return rawItems.map((it) => {
     const wd = wdMap.get(it.id) || {};
@@ -726,7 +774,7 @@ export async function lookupJaSynopsisByTitle(title, mediaCategory = '') {
 
   let jaResult = { overview: '', synopsis: '', rawSynopsisSection: '' };
 
-  const batchMap = await fetchJaWikiArticles(candidateTitles);
+  const batchMap = await fetchJaWikiArticles(candidateTitles, mediaCategory);
   const direct = batchMap.get(clean);
   if (direct && !direct.isDisambiguation && !direct.isPerson && direct.synopsis) {
     jaResult = {
@@ -770,7 +818,7 @@ export async function lookupJaSynopsisByTitle(title, mediaCategory = '') {
           .map((s) => s.title)
           .filter((t) => Boolean(t) && isRelevantWikiTitle(t, baseTitle || clean));
         if (titles.length > 0) {
-          const m2 = await fetchJaWikiArticles(titles);
+          const m2 = await fetchJaWikiArticles(titles, mediaCategory);
           for (const t of titles) {
             const item = m2.get(t);
             if (item && !item.isDisambiguation && !item.isPerson && (item.synopsis || item.overview)) {
